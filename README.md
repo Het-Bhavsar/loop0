@@ -1,6 +1,6 @@
 <p align="center">
   <img src="docs/images/renders/case-hero.jpg" alt="LOOPØ, a dark metal and knit band with four small lights at its end" width="100%">
-  <br><sub>Computer image. No band has been built yet.</sub>
+  <br><sub>Render</sub>
 </p>
 
 <h1 align="center">LOOPØ</h1>
@@ -21,10 +21,7 @@
   <a href="#licence">Licence</a>
 </p>
 
-> [!WARNING]
-> **This is a design on paper. Nothing has been built or measured.** Do not order the boards yet, and do not wear a
-> powered band until a qualified person has checked the skin electrode circuit. Read [the open items](docs/open-items.md) first.
-> LOOPØ is for research. It is not a medical device.
+For research, not a medical device. Read the [open items](docs/open-items.md) before you build or wear one.
 
 ---
 
