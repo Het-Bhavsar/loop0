@@ -1,0 +1,62 @@
+/* Generated from the schematic. Do not edit pin numbers here. */
+#include <zephyr/dt-bindings/pinctrl/ambiq-apollo4-pinctrl.h>
+
+&pinctrl {
+	uart0_default: uart0_default {
+		group1 {
+			pinmux = <UART0TX_P12>;
+		};
+	};
+
+	spi1_default: spi1_default {
+		group1 {
+			pinmux = <M1SCK_P8>, <M1MISO_P10>, <M1MOSI_P9>;
+		};
+	};
+
+	spi0_default: spi0_default {
+		group1 {
+			pinmux = <M0SCK_P5>, <M0MISO_P7>, <M0MOSI_P6>;
+		};
+	};
+
+	spi2_default: spi2_default {
+		group1 {
+			pinmux = <M2SCK_P25>, <M2MISO_P27>, <M2MOSI_P26>;
+		};
+	};
+
+	spi6_default: spi6_default {
+		group1 {
+			pinmux = <M6SCK_P61>, <M6MISO_P63>, <M6MOSI_P62>;
+		};
+	};
+
+	i2c5_default: i2c5_default {
+		group1 {
+			pinmux = <M5SCL_P47>, <M5SDAWIR3_P48>;
+			drive-open-drain;
+			drive-strength = "0.5";
+		};
+	};
+
+	spi4_default: spi4_default {
+		group1 {
+			pinmux = <M4SCK_P34>, <M4MISO_P36>, <M4MOSI_P35>;
+		};
+	};
+
+	xo32m_default: xo32m_default {
+		group1 {
+			pinmux = <CLKOUT_32M_P46>;
+			drive-strength = "0.1";
+		};
+	};
+
+	xo32k_default: xo32k_default {
+		group1 {
+			pinmux = <XT32KHZ_P4>;
+			drive-strength = "0.1";
+		};
+	};
+};

@@ -1,0 +1,6 @@
+board:
+  name: loop0
+  full_name: Loop0 band E1
+  vendor: others
+  socs:
+  - name: apollo4p_blue

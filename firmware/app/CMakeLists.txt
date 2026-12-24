@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.20.0)
+list(APPEND BOARD_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/..)
+find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
+project(loop0)
+set(PK ../third_party/nsx-physiokit)
+target_include_directories(app PRIVATE ../core src ${PK}/includes-api)
+target_sources(app PRIVATE src/main.c src/ble.c src/afe.c src/charger.c src/imu.c src/raw.c ../core/lp0_core.c ../core/lp0_raw.c ../core/lp0_health.c ${PK}/src/pk_ppg.c ${PK}/src/pk_hrv.c ${PK}/src/pk_imu.c ${PK}/src/pk_math.c ${PK}/src/pk_filter.c ../drivers/adpd4100.c ../drivers/mt29f4g.c)

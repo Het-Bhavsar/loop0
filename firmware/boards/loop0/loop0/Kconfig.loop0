@@ -1,0 +1,2 @@
+config BOARD_LOOP0
+	select SOC_APOLLO4P_BLUE

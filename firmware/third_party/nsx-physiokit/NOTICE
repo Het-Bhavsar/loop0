@@ -1,0 +1,20 @@
+nsx-physiokit
+Copyright (c) 2026, Ambiq
+
+This distribution contains the NSX PhysioKit signal-processing module. Every
+source and header in `src/` and `includes-api/` is Ambiq-authored and is
+licensed under the BSD-3-Clause License in LICENSE.
+
+The `pk_*` sources were ported from the legacy AmbiqAI/ns-physiokit repository,
+which Ambiq also authored and owns. That repository shipped without a license
+file; applying BSD-3-Clause here is Ambiq licensing its own work, not a
+relicense of third-party code. The exact lineage commit is recorded in
+PROVENANCE.md.
+
+CMSIS-DSP is NOT vendored in this repository. No CMSIS-DSP source, header, or
+`arm_math.h` copy is distributed here. `arm_math.h` is consumed at build time
+from the separate `helia-dsp` NSX module through the `nsx::helia_dsp` target.
+`helia-dsp` packages Arm's CMSIS-DSP under the Apache License 2.0 and carries
+its own LICENSE, NOTICE, and provenance. Consumers must retain the notices
+supplied by `helia-dsp` and by any other NSX or AmbiqSuite dependency they
+link; this repository does not restate or supersede them.

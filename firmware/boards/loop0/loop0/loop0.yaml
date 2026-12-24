@@ -1,0 +1,8 @@
+identifier: loop0
+name: Loop0 band E1
+type: mcu
+arch: arm
+ram: 2816
+flash: 1952
+toolchain:
+  - gnuarmemb

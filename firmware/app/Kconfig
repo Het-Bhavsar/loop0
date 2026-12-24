@@ -1,0 +1,10 @@
+mainmenu "LOOPØ band"
+
+config LOOP0_SIM_AFE
+	bool "Made-up pulse and ECG signals"
+	help
+	  Feeds synthetic signals in place of the ADPD4100, so the radio, log and app
+	  can be tested without the sensor board. Every record carries the
+	  SIMULATED flag.
+
+source "Kconfig.zephyr"

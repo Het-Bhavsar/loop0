@@ -1,0 +1,5 @@
+Designator	Device	Footprint	Mid X	Mid Y	Ref X	Ref Y	Pad X	Pad Y	Pins	Layer	Rotation	SMD	Comment	Value	Type	Supplier	Datasheet
+"P1"	"Loop0_WPAD"	"Loop0:WIRE_PAD_0.9x1.1"	"125.15mm"	"-100.9mm"	"125.15mm"	"-100.9mm"	"125.15mm"	"-100.9mm"	"1"	"T"	"0"	"Yes"	"Loop0_WPAD"	"to J2.1"	""	""	""
+"P2"	"Loop0_WPAD"	"Loop0:WIRE_PAD_0.9x1.1"	"126.7mm"	"-100.9mm"	"126.7mm"	"-100.9mm"	"126.7mm"	"-100.9mm"	"1"	"T"	"0"	"Yes"	"Loop0_WPAD"	"to J2.2"	""	""	""
+"P3"	"Loop0_WPAD"	"Loop0:WIRE_PAD_0.9x1.1"	"125.15mm"	"-100.9mm"	"125.15mm"	"-100.9mm"	"125.15mm"	"-100.9mm"	"1"	"B"	"180"	"Yes"	"Loop0_WPAD"	"behind P1"	""	""	""
+"P4"	"Loop0_WPAD"	"Loop0:WIRE_PAD_0.9x1.1"	"126.7mm"	"-100.9mm"	"126.7mm"	"-100.9mm"	"126.7mm"	"-100.9mm"	"1"	"B"	"180"	"Yes"	"Loop0_WPAD"	"behind P2"	""	""	""

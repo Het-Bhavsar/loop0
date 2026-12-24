@@ -1,0 +1,215 @@
+/* Loop0 band, boards E5 to E7B, which use the same pins. Pins generated from the schematic. */
+/dts-v1/;
+#include <ambiq/ambiq_apollo4p_blue.dtsi>
+#include "loop0-pinctrl.dtsi"
+#include <zephyr/dt-bindings/sensor/icm45686.h>
+
+/ {
+	model = "Loop0 band";
+	compatible = "loop0,band";
+
+	chosen {
+		zephyr,itcm = &tcm;
+		zephyr,sram = &sram0;
+		zephyr,flash = &flash0;
+		zephyr,console = &uart0;
+		zephyr,flash-controller = &flash;
+		zephyr,bt-hci = &bt_hci_apollo;
+		zephyr,entropy = &rng_hci;
+	};
+
+	aliases {
+		imu = &imu;
+		skin-temp = &skin_temp;
+		gauge = &gauge;
+		haptic = &haptic;
+		light = &light;
+		log-flash = &nor;
+		watchdog0 = &wdt0;
+	};
+
+	/* the radio's hardware random generator: pairing keys depend on it */
+	rng_hci: entropy_bt_hci {
+		compatible = "zephyr,bt-hci-entropy";
+		status = "okay";
+	};
+
+	zephyr,user {
+		led-en-gpios = <&gpio32_63 6 GPIO_ACTIVE_HIGH>;
+		wdt-kick-gpios = <&gpio64_95 20 GPIO_ACTIVE_HIGH>;
+		chg-pg-gpios = <&gpio32_63 19 GPIO_ACTIVE_LOW>;
+		chg-lp-gpios = <&gpio32_63 7 GPIO_ACTIVE_HIGH>;
+		chg-int-gpios = <&gpio32_63 8 GPIO_ACTIVE_LOW>;
+		afe-cs-gpios = <&gpio64_95 15 GPIO_ACTIVE_LOW>;
+		afe-int1-gpios = <&gpio64_95 14 GPIO_ACTIVE_HIGH>;
+		afe-trig-gpios = <&gpio64_95 18 GPIO_ACTIVE_HIGH>;
+		/* open drain at the GreenPAK, low = the watchdog has tripped. Nothing else pulls this line up */
+		supervisor-irq-gpios = <&gpio64_95 19 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+		nand-cs-gpios = <&gpio64_95 12 GPIO_ACTIVE_LOW>;
+	};
+};
+
+&uart0 {
+	current-speed = <115200>;
+	pinctrl-0 = <&uart0_default>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+&wdt0 {
+	status = "okay";
+};
+
+&iom4 {
+	spi4: spi {
+		pinctrl-0 = <&spi4_default>;
+		pinctrl-names = "default";
+		status = "okay";
+	};
+};
+
+&iom1 {
+	spi1: spi {
+		pinctrl-0 = <&spi1_default>;
+		pinctrl-names = "default";
+		cs-gpios = <&gpio64_95 1 GPIO_ACTIVE_LOW>;
+		clock-frequency = <DT_FREQ_M(8)>;
+		status = "okay";
+
+		imu: icm45686@0 {
+			compatible = "invensense,icm45686";
+			reg = <0>;
+			spi-max-frequency = <DT_FREQ_M(8)>;
+			int-gpios = <&gpio64_95 2 GPIO_ACTIVE_HIGH>;
+			accel-pwr-mode = <ICM45686_DT_ACCEL_LP>;
+			accel-fs = <ICM45686_DT_ACCEL_FS_8>;
+			accel-odr = <ICM45686_DT_ACCEL_ODR_100>;
+			gyro-pwr-mode = <ICM45686_DT_GYRO_OFF>;
+			gyro-fs = <ICM45686_DT_GYRO_FS_1000>;
+			gyro-odr = <ICM45686_DT_GYRO_ODR_25>;
+		};
+	};
+};
+
+&iom0 {
+	spi0: spi {
+		pinctrl-0 = <&spi0_default>;
+		pinctrl-names = "default";
+		cs-gpios = <&gpio64_95 10 GPIO_ACTIVE_LOW>;
+		clock-frequency = <DT_FREQ_M(8)>;
+		status = "okay";
+
+		nor: w25q64jw@0 {
+			compatible = "jedec,spi-nor";
+			reg = <0>;
+			spi-max-frequency = <DT_FREQ_M(8)>;
+			size = <DT_SIZE_M(64)>;
+			jedec-id = [ef 60 17]; /* W25Q64JW-IQ, datasheet p.21; 80 is the -IM part */
+		};
+	};
+};
+
+/* NAND flash: src/raw.c drives it directly */
+&iom2 {
+	spi2: spi {
+		pinctrl-0 = <&spi2_default>;
+		pinctrl-names = "default";
+		cs-gpios = <&gpio64_95 12 GPIO_ACTIVE_LOW>;
+		clock-frequency = <DT_FREQ_M(8)>;
+		status = "okay";
+	};
+};
+
+&iom6 {
+	spi6: spi {
+		pinctrl-0 = <&spi6_default>;
+		pinctrl-names = "default";
+		cs-gpios = <&gpio64_95 15 GPIO_ACTIVE_LOW>;
+		clock-frequency = <DT_FREQ_M(8)>;
+		status = "okay";
+	};
+};
+
+&iom5 {
+	i2c5: i2c {
+		pinctrl-0 = <&i2c5_default>;
+		pinctrl-names = "default";
+		clock-frequency = <I2C_BITRATE_FAST>;
+		scl-gpios = <&gpio32_63 15 GPIO_OPEN_DRAIN>;
+		sda-gpios = <&gpio32_63 16 GPIO_OPEN_DRAIN>;
+		status = "okay";
+
+		gauge: max17048@36 {
+			compatible = "maxim,max17048";
+			reg = <0x36>;
+			status = "okay";
+		};
+
+		skin_temp: as6221@48 {
+			compatible = "ams,as6221";
+			reg = <0x48>;
+		};
+
+		haptic: drv2605@5a {
+			compatible = "ti,drv2605";
+			reg = <0x5a>;
+			en-gpios = <&gpio64_95 4 GPIO_ACTIVE_HIGH>;
+			actuator-mode = "LRA";
+			vib-rated-mv = <1200>;
+			vib-overdrive-mv = <1800>;
+		};
+
+		light: lp5562@30 {
+			compatible = "ti,lp5562";
+			reg = <0x30>;
+			red-output-current = <20>;
+			green-output-current = <20>;
+			blue-output-current = <20>;
+			white-output-current = <20>;
+			enable-gpios = <&gpio64_95 5 GPIO_ACTIVE_HIGH>;
+		};
+	};
+};
+
+/* storage for Bluetooth pairing keys, at the end of the 1952 KB */
+&flash0 {
+	partitions {
+		ranges;
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		storage_partition: partition@1e4000 {
+			compatible = "zephyr,mapped-partition";
+			label = "storage";
+			reg = <0x001e4000 0x4000>;
+		};
+	};
+};
+
+&stimer0 {
+	clk-source = <3>;
+};
+
+&xo32m {
+	pinctrl-0 = <&xo32m_default>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+&xo32k {
+	pinctrl-0 = <&xo32k_default>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+&gpio0_31 {
+	status = "okay";
+};
+
+&gpio32_63 {
+	status = "okay";
+};
+
+&gpio64_95 {
+	status = "okay";
+};
