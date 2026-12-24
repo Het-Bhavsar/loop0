@@ -165,7 +165,7 @@ docs/               how it works, open items, comparison, build and test
 
 | Part | Setup | Result |
 |---|---|---|
-| Pulse light, ADPD4100 | Analog Devices evaluation board, green LED, on my wrist | Clean pulse, within 2 bpm of the WHOOP I was wearing |
+| Pulse light, ADPD4100 | Analog Devices evaluation board, green LED, on my wrist | Clean pulse, within 2 bpm of my WHOOP |
 
 One person, one comparison, and the evaluation board's own optics, not the LOOPØ sensor board.
 
