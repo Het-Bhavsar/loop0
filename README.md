@@ -158,8 +158,16 @@ docs/               how it works, open items, comparison, build and test
 | Case | Fits in the CAD model with the real part sizes. No drawings with tolerances yet |
 | Antenna | Simulated: about 25 % of the power leaves the worn band. To be tuned on a real one |
 | Firmware | Tests pass on a PC against models of the chips. Not built for the Apollo4 yet |
-| Pulse, HRV, sleep | Only seen made-up signals so far |
+| Pulse, HRV, sleep code | Tested with made-up signals so far |
 | First band | Not built |
+
+### Bench tests
+
+| Part | Setup | Result |
+|---|---|---|
+| Pulse light, ADPD4100 | Analog Devices evaluation board, green LED, on my wrist | Clean pulse, within 2 bpm of the WHOOP I was wearing |
+
+One person, one comparison, and the evaluation board's own optics, not the LOOPØ sensor board.
 
 What must happen before anyone orders boards: [docs/open-items.md](docs/open-items.md).
 

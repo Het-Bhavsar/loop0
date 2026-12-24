@@ -1,6 +1,6 @@
 # Boards
 
-> **For review. Do not order yet:** [open items](../docs/open-items.md).
+> Read the [open items](../docs/open-items.md) before you order.
 
 | Folder | Board | Parts |
 |---|---|---|

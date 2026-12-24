@@ -1,6 +1,6 @@
 # Open items
 
-Nothing has been built or measured. These come first.
+No LOOPØ board has been built. The one bench test so far, the ADPD4100 on its evaluation board, is on the [front page](../README.md#bench-tests). These come first.
 
 ## Safety, before anyone wears or touches a powered band
 
@@ -19,7 +19,7 @@ Nothing has been built or measured. These come first.
    The drill file from layer 1 to layer 2 holds marks at the plug that are not holes. Tell the maker.
 3. **Bare lands.** XL1, XG1 to XG3, XS1 to XS11 on the front and 41 pads on the back of the main board stay empty.
 4. **Order codes.** The BOMs have maker part names, but most lines have no shop code yet.
-5. **Test the ADPD4100 driver on Analog Devices' evaluation board** first. So far it has only met our own model of the chip.
+5. **Run the LOOPØ driver on the ADPD4100 evaluation board.** The chip gives a clean pulse there with a green LED. No run of the driver in `firmware/drivers` on it is recorded yet, only on our own model of the chip.
 6. **Program the GreenPAK** ([greenpak.md](greenpak.md)). Its design file does not exist yet.
 7. **32 MHz crystal** Y1 must be a 6 pF type.
 
