@@ -162,6 +162,9 @@ int main(void) {
         CHECK(Z.enmo == 0 && fabsf(Z.angle - 90) < 0.1f, "0.98 g gave enmo %f angle %f", Z.enmo, Z.angle);
     }
     printf("sleep: starts after 5 still minutes, ends on a turn, never without a pulse\n");
-    printf(bad ? "%d of %d checks FAILED\n" : "health: all %2$d checks passed\n", bad, done);
+    if (bad)
+        printf("%d of %d checks FAILED\n", bad, done);
+    else
+        printf("health: all %d checks passed\n", done);
     return bad != 0;
 }
