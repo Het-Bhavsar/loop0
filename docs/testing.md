@@ -30,7 +30,7 @@ The only measurement so far is the [bench test](../README.md#bench-tests) of the
 
 | Part | Test | Result |
 |---|---|---|
-| Firmware core | 132,578 checks, 400,000 random messages | pass |
+| Firmware core | 132,581 checks, 400,000 random messages | pass |
 | Light sensor driver | 944,355 checks against a model of the chip, with a fault at every step | pass |
 | Memory driver and raw log | 381,220 checks, 400 power cuts | nothing stored was lost |
 | Pulse, variability, motion cancelling, sleep | 148,535 checks | pass |

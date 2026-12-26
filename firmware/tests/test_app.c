@@ -415,6 +415,11 @@ static void broken(void) { /* the sensor stops answering while it is worn */
     if (AT(65)) {
         CHECK(!supply && (band.info.flags & LP0_FLAG_SENSOR_FAULT), "the phone is told within 5 s");
         CHECK(!(band.info.flags & LP0_FLAG_WORN), "and no old pulse stands");
+        uint8_t len = 30;
+        phone(LP0_CMD_ECG_START, &len, 1);
+        CHECK(replies[LP0_CMD_ECG_START] == LP0_ST_NO_SENSOR, "an ECG says the sensor is out: %d", replies[LP0_CMD_ECG_START]);
+        phone(LP0_CMD_SPO2_START, NULL, 0);
+        CHECK(replies[LP0_CMD_SPO2_START] == LP0_ST_NO_SENSOR, "blood oxygen too: %d", replies[LP0_CMD_SPO2_START]);
         shaking = true;
     }
     if (ms > 65000)
