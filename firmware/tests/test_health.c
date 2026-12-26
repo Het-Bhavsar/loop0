@@ -50,6 +50,41 @@ static float minutes(int count, float bpm, float jitter, float noise, float *tru
     *good = c;
     return c ? s / c : 0;
 }
+/* one minute at 60 bpm with something odd in it; returns the rmssd, and the truth of its normal beats in *truth */
+enum { GLITCHES, DEEP_BREATH, LIVELY_HALF, EARLY_BEAT };
+static float odd_minute(int kind, float *truth) {
+    heart_t h = {0};
+    float t = 0, last = 0, was = 0, bump = -9;
+    int k = 0, beats = 0;
+    memset(&H, 0, sizeof H);
+    lp0_ppg_init(&W);
+    for (int i = 0; i < LP0_HRV_N; i++) {
+        double b = h.beat;
+        heart(&h, 0.04, 60, kind == DEEP_BREATH ? 12 : 15);
+        if (h.beat != b) {
+            last = (float)(h.beat - b) * 1000;
+            beats++;
+            if (was > 0 && !(kind == EARLY_BEAT && beats >= 26 && beats <= 28)) {
+                t += (last - was) * (last - was);
+                k++;
+            }
+            was = last;
+            float breath = ((float)h.beat - 30) / 8;
+            if (kind == DEEP_BREATH && breath > 0 && breath < 1)
+                h.rr -= 0.18f * sinf(6.28318f * breath);
+            if (kind == LIVELY_HALF)
+                h.rr = 1 + (h.beat < 30 ? 0.010f : 0.055f) * gauss();
+            if (kind == EARLY_BEAT && (beats == 25 || beats == 26))
+                h.rr = beats == 25 ? 0.72f : 1.28f;
+            if (kind == GLITCHES && rnd() > 0.9f) /* a bump in the light somewhere in one beat of twenty */
+                bump = (float)h.t + 0.5f * (rnd() + 1);
+        }
+        float d = ((float)h.t - bump) / 0.1f;
+        hrv(200000 - 1500 * (ppg_wave(SINCE(h, 60)) + 0.6f * expf(-0.5f * d * d) + 0.02f * gauss()), true);
+    }
+    *truth = sqrtf(t / k);
+    return H.rmssd;
+}
 /* pulse with an arm swinging at `step` Hz whose motion leaks into the light, as a filtered copy of two axes */
 static float moving_pulse(float bpm, float step, float leak, bool clean) {
     lp0_ppg_t p;
@@ -251,6 +286,26 @@ int main(void) {
             CHECK(!ox_lit && ox_last == (c == 1 ? LP0_SPO2_CHARGER : LP0_SPO2_WEAK), "case %d ended with %d, light %d", c, ox_last, ox_lit);
             CHECK(ticks <= 1130 && ox_n >= ticks / 25 - 1, "case %d: %d ticks, %d events", c, ticks, ox_n);
         }
+    }
+    const char *odd[] = {"glitches in the light", "one deep breath", "calm, then lively", "one early beat"};
+    for (int kind = 0; kind < 4; kind++) {
+        float is = 0, read = 0, wrong = 0;
+        int with = 0, high = 0;
+        for (int i = 0; i < 40; i++) {
+            float r = odd_minute(kind, &truth);
+            if (r <= 0)
+                continue;
+            is += truth;
+            read += r;
+            wrong += fabsf(r - truth);
+            high += r > 2 * truth;
+            with++;
+        }
+        printf("variability, %-21s: true %4.1f ms, read %4.1f ms, off by %4.1f, %d of 40 minutes good, %d of them twice too high\n", odd[kind],
+               is / with, read / with, wrong / with, with, high);
+        CHECK(with >= 36, "%s: only %d of 40 minutes gave a number", odd[kind], with);
+        CHECK(high <= 2, "%s: %d minutes read more than twice the truth", odd[kind], high);
+        CHECK(wrong < 0.15f * is + 3 * with, "%s: off by %.1f of %.1f", odd[kind], wrong / with, is / with);
     }
     if (bad)
         printf("%d of %d checks FAILED\n", bad, done);

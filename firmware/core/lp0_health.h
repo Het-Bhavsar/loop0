@@ -37,7 +37,8 @@ typedef struct {
     uint8_t beats, good_pct;
 } lp0_hrv_t;
 #define LP0_HRV_MAX_BPM 150 /* above this the variability is only a few ms and the beat finder begins to miss */
-#define LP0_HRV_GOOD_PCT 80 /* share of the beat intervals that must survive the filters */
+#define LP0_HRV_GOOD_PCT 75 /* share of the beat intervals that must survive the filters */
+#define LP0_HRV_ODD 5.2f    /* a change this many times the usual one can be a mistimed beat. 3.5 standard deviations */
 void lp0_hrv_restart(lp0_hrv_t *h); /* after lost samples: a gap would count as a long beat */
 /* One light sample at 25 Hz; still = false while the wrist moves; rate = the pulse from lp0_ppg, 0 if not clear. True once a minute, when the results are new. */
 bool lp0_hrv_push(lp0_hrv_t *h, float light, bool still, float rate);

@@ -33,7 +33,7 @@ The only measurement so far is the [bench test](../README.md#bench-tests) of the
 | Firmware core | 132,578 checks, 400,000 random messages | pass |
 | Light sensor driver | 944,355 checks against a model of the chip, with a fault at every step | pass |
 | Memory driver and raw log | 381,220 checks, 400 power cuts | nothing stored was lost |
-| Pulse, variability, motion cancelling, sleep | 148,535 checks | pass |
+| Pulse, variability, motion cancelling, sleep | 148,547 checks | pass |
 | Double tap, charging, radio, update rules | 404 bus faults, 37, 905 and 3,701 checks | pass |
 | Update | MCUboot's own code, the power cut at every step, 2,057 times | the band always starts |
 | Charger pack | 839 checks with the simulated coils | pass |
