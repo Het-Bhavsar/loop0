@@ -57,6 +57,45 @@ void lp0_hrv_restart(lp0_hrv_t *h) {
     h->n = h->rate_n = 0;
     h->rate_sum = 0;
 }
+static float middle(float *v, int n) { /* sorts */
+    for (int i = 1; i < n; i++)
+        for (int k = i; k && v[k] < v[k - 1]; k--) {
+            float t = v[k];
+            v[k] = v[k - 1];
+            v[k - 1] = t;
+        }
+    return n % 2 ? v[n / 2] : 0.5f * (v[n / 2] + v[n / 2 - 1]);
+}
+/* the middle size of the changes from..to, as far as the minute has them; 0 if that is too few to tell */
+static float usual(const float *step, int n, int from, int to) {
+    float v[11];
+    int k = 0;
+    for (int i = from < 0 ? 0 : from; i <= to && i < n; i++)
+        v[k++] = fabsf(step[i]);
+    return k < 4 ? 0 : middle(v, k);
+}
+/* Marks the intervals beside a beat that was found at the wrong moment. Such a beat makes one interval too long and the next too
+ * short, or the other way round, so the change between them stands out and both neighbouring changes go the other way. "Stands out"
+ * is measured against the whole minute and the beats around it, so a deep breath or a lively minute stays in.
+ * Ambiq's filter compares intervals in pairs, 1-2, 3-4, never 2-3, and lets changes up to 30 % pass. */
+static void drop_mistimed(lp0_hrv_t *h, int iv) {
+    int n = iv - 1;
+    float *step = h->work, *size = h->work + n; /* the peak finder is done with it */
+    for (int i = 0; i < iv; i++)
+        h->mask[i] = h->rr[i] < 300 || h->rr[i] > 2000;
+    for (int i = 0; i < n; i++) {
+        step[i] = (float)h->rr[i + 1] - (float)h->rr[i];
+        size[i] = fabsf(step[i]);
+    }
+    float minute = middle(size, n);
+    for (int i = 0; i < n; i++) {
+        float x = fabsf(step[i]), shorter = (float)(h->rr[i] < h->rr[i + 1] ? h->rr[i] : h->rr[i + 1]);
+        float around = fmaxf(usual(step, n, i - 5, i + 5), fmaxf(usual(step, n, i - 8, i - 1), usual(step, n, i + 1, i + 8)));
+        bool back = (i == 0 || step[i - 1] * step[i] < 0) && (i == n - 1 || step[i + 1] * step[i] < 0);
+        if ((back && x > LP0_HRV_ODD * fmaxf(minute, around) && x > 40) || x > 0.4f * shorter)
+            h->mask[i] = h->mask[i + 1] = 1;
+    }
+}
 static void hrv_minute(lp0_hrv_t *h) {
     h->hr = h->rmssd = h->sdnn = h->pnn50 = 0;
     h->beats = h->good_pct = 0;
@@ -87,7 +126,7 @@ static void hrv_minute(lp0_hrv_t *h) {
         return;
     pk_ppg_compute_rr_intervals(h->ms, (uint32_t)m, h->rr);
     int iv = m - 1; /* the last entry only repeats the one before it */
-    pk_ppg_filter_rr_intervals(h->rr, (uint32_t)iv, h->mask, 1000, 0.3f, 2.0f, 0.3f);
+    drop_mistimed(h, iv);
     int good = 0;
     for (int i = 0; i < iv; i++) {
         for (uint32_t k = h->peak[i]; k <= h->peak[i + 1]; k++)
@@ -175,15 +214,6 @@ static void spo2_part(lp0_spo2_t *s) {
     s->moved = false;
     s->conf = 0;
     s->part++;
-}
-static float middle(float *v, int n) { /* sorts */
-    for (int i = 1; i < n; i++)
-        for (int k = i; k && v[k] < v[k - 1]; k--) {
-            float t = v[k];
-            v[k] = v[k - 1];
-            v[k - 1] = t;
-        }
-    return n % 2 ? v[n / 2] : 0.5f * (v[n / 2] + v[n / 2 - 1]);
 }
 int lp0_spo2_push(lp0_spo2_t *s, float green, float red, float ir, bool still, float conf) {
     float in[3] = {green, red, ir};
