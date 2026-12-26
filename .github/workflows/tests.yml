@@ -1,0 +1,38 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Tool versions
+        run: cc --version && python3 --version && node --version
+
+      # Also builds band_sim, which the SDK tests talk to
+      - name: Firmware tests
+        run: make
+        working-directory: firmware/tests
+
+      - name: Charger tests
+        run: make test
+        working-directory: firmware/charger
+
+      - name: Python SDK tests
+        run: |
+          python3 test_sdk.py
+          python3 test_scores.py
+          python3 test_ambiq_sleep.py
+        working-directory: sdk/python
+
+      - name: JavaScript SDK tests
+        run: node test.js
+        working-directory: sdk/js
