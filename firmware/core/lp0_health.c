@@ -155,3 +155,106 @@ bool lp0_sleep_push(lp0_sleep_t *s, const float g[3], bool worn_pulse) {
     s->asleep = s->still >= LP0_SLEEP_EPOCHS;
     return true;
 }
+
+/* ----------------------------------------------------------- blood oxygen */
+void lp0_spo2_begin(lp0_spo2_t *s) {
+    memset(s, 0, sizeof *s);
+}
+static void spo2_part(lp0_spo2_t *s) {
+    int n = LP0_SPO2_PART;
+    double g = s->mean[0] / n, r = s->mean[1] / n, i = s->mean[2] / n;
+    if (s->moved)
+        s->moves++;
+    else if (s->conf > LP0_SPO2_CLEAR * (float)n && g > 0 && r > 0 && i > 0 && s->gg > 0 && s->rr > 0 && s->ii > 0 && s->gr > LP0_SPO2_MATCH * sqrt(s->gg * s->rr) &&
+             s->gi > LP0_SPO2_MATCH * sqrt(s->gg * s->ii)) {
+        s->r[s->good] = (float)((s->gr / r) / (s->gi / i));
+        s->pi[s->good++] = (float)(100 * 2.83 * sqrt(s->ii / n) / i); /* peak to peak of a sine with this energy */
+    }
+    s->gg = s->rr = s->ii = s->gr = s->gi = 0;
+    memset(s->mean, 0, sizeof s->mean);
+    s->moved = false;
+    s->conf = 0;
+    s->part++;
+}
+static float middle(float *v, int n) { /* sorts */
+    for (int i = 1; i < n; i++)
+        for (int k = i; k && v[k] < v[k - 1]; k--) {
+            float t = v[k];
+            v[k] = v[k - 1];
+            v[k - 1] = t;
+        }
+    return n % 2 ? v[n / 2] : 0.5f * (v[n / 2] + v[n / 2 - 1]);
+}
+int lp0_spo2_push(lp0_spo2_t *s, float green, float red, float ir, bool still, float conf) {
+    float in[3] = {green, red, ir};
+    if (!s->primed) {
+        memcpy(s->dc, in, sizeof in);
+        s->primed = true;
+    }
+    for (int k = 0; k < 3; k++) { /* the same filters for all three, so they stay in step and shrink alike */
+        s->dc[k] += 0.06f * (in[k] - s->dc[k]);
+        s->lp1[k] += 0.62f * (in[k] - s->dc[k] - s->lp1[k]);
+        s->lp2[k] += 0.62f * (s->lp1[k] - s->lp2[k]);
+    }
+    if (++s->n <= LP0_SPO2_SETTLE)
+        return 0;
+    double g = s->lp2[0], r = s->lp2[1], i = s->lp2[2];
+    s->gg += g * g, s->rr += r * r, s->ii += i * i, s->gr += g * r, s->gi += g * i;
+    for (int k = 0; k < 3; k++)
+        s->mean[k] += in[k];
+    s->moved |= !still;
+    s->conf += conf;
+    if ((s->n - LP0_SPO2_SETTLE) % LP0_SPO2_PART)
+        return 0;
+    spo2_part(s);
+    if (s->part < LP0_SPO2_PARTS)
+        return 0;
+    if (s->good < LP0_SPO2_NEED)
+        return s->moves > LP0_SPO2_PARTS - LP0_SPO2_NEED ? LP0_SPO2_MOVED : LP0_SPO2_WEAK;
+    s->ratio = middle(s->r, s->good);
+    s->perfusion = middle(s->pi, s->good);
+    float o = 110 - 25 * s->ratio;
+    if (s->r[s->good - 1] - s->r[0] > LP0_SPO2_SPREAD || o < 70 || o > 104) /* outside this the line means nothing */
+        return LP0_SPO2_WEAK;
+    s->spo2 = o > 100 ? 100 : o;
+    return LP0_SPO2_DONE;
+}
+static void spo2_say(lp0_dev_t *d, const lp0_spo2_t *s, uint8_t state) {
+    int all = LP0_SPO2_SETTLE + LP0_SPO2_PARTS * LP0_SPO2_PART;
+    bool ok = state == LP0_SPO2_DONE;
+    lp0_spo2_event_t q = {.time = d->unix_s,
+                          .spo2_x10 = (uint16_t)(ok ? lroundf(s->spo2 * 10) : 0),
+                          .ratio_x1000 = (uint16_t)(ok ? lroundf(s->ratio * 1000) : 0),
+                          .perfusion_x1000 = (uint16_t)(ok ? fminf(s->perfusion * 1000, 65535) : 0),
+                          .state = state,
+                          .progress_pct = (uint8_t)(100 * s->n / all)};
+    uint8_t b[LP0_SPO2_EVENT_SIZE];
+    lp0_spo2_event_pack(&q, b);
+    lp0_event(d, LP0_EVT_SPO2, b, sizeof b);
+}
+void lp0_spo2_tick(lp0_dev_t *d, lp0_spo2_t *s, const float v[3], bool still, float conf) {
+    if (!d->spo2_on) {
+        s->run = false;
+        return;
+    }
+    if (!s->run) {
+        lp0_spo2_begin(s);
+        s->run = true;
+        s->t0 = s->sec = d->now_ms;
+    }
+    int end = 0;
+    if (d->safety->charging)
+        end = LP0_SPO2_CHARGER;
+    else if (v)
+        end = lp0_spo2_push(s, v[0], v[1], v[2], still, conf);
+    if (!end && d->now_ms - s->t0 > 45000) /* light that is out of range, or a front end that stopped */
+        end = LP0_SPO2_WEAK;
+    if (end) {
+        d->spo2_on = s->run = false;
+        d->spo2(d, false);
+        spo2_say(d, s, (uint8_t)end);
+    } else if (d->now_ms - s->sec >= 1000) {
+        s->sec += 1000;
+        spo2_say(d, s, LP0_SPO2_MEASURING);
+    }
+}

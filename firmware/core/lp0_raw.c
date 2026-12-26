@@ -2,8 +2,8 @@
 #define HEAD LP0_RAW_PAGE_SIZE
 #define BIT(m, i) ((m)[(i) >> 3] >> ((i) & 7) & 1)
 #define SET(m, i) ((m)[(i) >> 3] |= (uint8_t)(1 << ((i) & 7)))
-static const uint8_t WIDE[3] = {4, 6, 2}, FULL[3] = {25, 20, 64}; /* bytes per sample; samples per run */
-static const uint16_t STEP[3] = {40, 40, 4};                     /* ms between samples */
+static const uint8_t WIDE[4] = {4, 6, 2, 8}, FULL[4] = {25, 20, 64, 16}; /* bytes per sample; samples per run */
+static const uint16_t STEP[4] = {40, 40, 4, 40};                 /* ms between samples */
 uint32_t lp0_crc32(uint32_t c, const void *d, size_t n) {
     const uint8_t *p = d;
     c = ~c;
@@ -131,7 +131,7 @@ static void store(lp0_raw_t *r) {
         return;
     lp0_raw_page_t h = {.magic = LP0_RAW_MAGIC,
                         .seq = r->next,
-                        .time = r->epoch + r->t0 / 1000,
+                        .time = r->epoch + r->t0 / 1000 - (r->t0 > r->now ? 4294967u : 0), /* started before the clock began again */
                         .uptime_ms = r->t0,
                         .crc32 = lp0_crc32(0, r->buf + HEAD, r->used),
                         .used = r->used,
@@ -194,9 +194,13 @@ static void add(lp0_raw_t *r, int k, uint32_t now, const uint8_t *v) {
     if (!q->n)
         q->t0 = now;
     memcpy(q->d + q->n * WIDE[k], v, WIDE[k]);
-    q->last = now;
+    q->last = r->now = now;
     if (++q->n == FULL[k])
         put(r, k);
+}
+void lp0_raw_clock(lp0_raw_t *r, uint32_t unix_s, uint32_t now) {
+    r->epoch = unix_s - now / 1000;
+    r->now = now;
 }
 static void le(uint8_t *o, uint32_t v, int n) {
     for (int i = 0; i < n; i++)
@@ -206,6 +210,12 @@ void lp0_raw_ppg(lp0_raw_t *r, uint32_t now, uint32_t v) {
     uint8_t b[4];
     le(b, v, 4);
     add(r, 0, now, b);
+}
+void lp0_raw_red_ir(lp0_raw_t *r, uint32_t now, uint32_t red, uint32_t ir) {
+    uint8_t b[8];
+    le(b, red, 4);
+    le(b + 4, ir, 4);
+    add(r, 3, now, b);
 }
 void lp0_raw_acc(lp0_raw_t *r, uint32_t now, float x, float y, float z) {
     float g[3] = {x, y, z};
@@ -226,7 +236,7 @@ void lp0_raw_ecg(lp0_raw_t *r, uint32_t now, const int16_t *uv, int n) {
 void lp0_raw_flush(lp0_raw_t *r) {
     if (r->state != LP0_RAW_READY && r->state != LP0_RAW_ERASING)
         return;
-    for (int k = 0; k < 3; k++)
+    for (int k = 0; k < 4; k++)
         put(r, k);
     store(r);
 }
@@ -234,7 +244,7 @@ void lp0_raw_clear(lp0_raw_t *r) {
     if (r->state != LP0_RAW_READY && r->state != LP0_RAW_ERASING)
         return;
     memset(r->base, 0xFF, sizeof r->base);
-    for (int k = 0; k < 3; k++)
+    for (int k = 0; k < 4; k++)
         r->run[k].n = 0;
     r->used = 0;
     r->page = LP0_RAW_PAGES;

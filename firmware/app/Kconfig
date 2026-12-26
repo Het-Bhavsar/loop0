@@ -7,4 +7,23 @@ config LOOP0_SIM_AFE
 	  can be tested without the sensor board. Every record carries the
 	  SIMULATED flag.
 
+config LOOP0_CHARGE_MA
+	int "Charging current in mA, 0 = leave the charger chip at its 10 mA"
+	range 0 70
+	default 50
+	help
+	  From the datasheet of the cell that is really fitted. The default is for
+	  a 402020 cell of 120 mAh that allows 60 mA (0.5 C), with 24 mA (0.2 C)
+	  recommended: LiPol LP402020 or DNK 402020. Another cell: read its own
+	  datasheet first. 70 mA is the most the wireless link and the heat on the
+	  skin were worked out for. Below 24 mA the charger pack takes the band for
+	  full and stops after 5 minutes.
+
+config LOOP0_CHARGE_MV
+	int "End of charge voltage in mV"
+	range 3600 4600
+	default 4200
+	help
+	  From the same datasheet. Too high a value can set a cell on fire.
+
 source "Kconfig.zephyr"

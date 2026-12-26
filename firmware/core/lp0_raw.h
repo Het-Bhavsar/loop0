@@ -29,19 +29,22 @@ struct lp0_raw {
     uint8_t mark[LP0_RAW_BLOCKS / 8], worn[LP0_RAW_BLOCKS / 8];
     uint32_t next, lost;
     uint16_t block, page, todo, bad;
-    uint32_t epoch; /* unix time when the clock read 0 */
+    uint32_t epoch; /* unix time when the clock read 0. Set it with lp0_raw_clock */
+    uint32_t now;   /* the clock at that moment, or at the last sample */
     uint16_t flags;
     uint32_t t0;
     uint16_t used;
-    lp0_raw_run_t run[3];
+    lp0_raw_run_t run[4];
     uint8_t buf[LP0_RAW_BYTES];
 };
 typedef struct lp0_raw lp0_raw_t;
 void lp0_raw_open(lp0_raw_t *r, const lp0_nand_t *f); /* returns at once; lp0_raw_tick does the work */
 void lp0_raw_tick(lp0_raw_t *r);                      /* every tick: looks through the chip, or erases, a little at a time */
+void lp0_raw_clock(lp0_raw_t *r, uint32_t unix_s, uint32_t now_ms); /* every tick: the clock starts again at 0 every 49.7 days */
 /* light: 1 uint32; motion: 3 int16, 1/4096 g; ECG: 1 int16, microvolts. Kept in RAM until a page is full */
 void lp0_raw_ppg(lp0_raw_t *r, uint32_t now_ms, uint32_t v);
 void lp0_raw_acc(lp0_raw_t *r, uint32_t now_ms, float x_g, float y_g, float z_g);
+void lp0_raw_red_ir(lp0_raw_t *r, uint32_t now_ms, uint32_t red, uint32_t ir); /* 2 uint32, only during an SpO2 reading */
 void lp0_raw_ecg(lp0_raw_t *r, uint32_t now_ms, const int16_t *uv, int n);
 void lp0_raw_flush(lp0_raw_t *r); /* writes what is in RAM: after an ECG, and on the charger */
 void lp0_raw_clear(lp0_raw_t *r); /* old pages are gone at once; the chip is erased over the next ticks */

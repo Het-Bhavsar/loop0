@@ -1,0 +1,54 @@
+name: Tests
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  firmware:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Core, drivers, main loop, radio code
+        run: make -k -j4
+        working-directory: firmware/tests
+      - name: Whole band, from pairing to a night of sleep
+        run: python3 journey.py
+        working-directory: firmware/tests
+      - name: Charger pack
+        run: make test
+        working-directory: firmware/charger
+  kits:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: make sim whole
+        working-directory: firmware/tests
+      - name: Python
+        run: for t in test_*.py; do echo "== $t"; python3 "$t"; done
+        working-directory: sdk/python
+      - name: JavaScript
+        run: node test.js
+        working-directory: sdk/js
+  app:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: make sim whole
+        working-directory: firmware/tests
+      - name: Dart kit
+        run: dart pub get && dart test
+        working-directory: sdk/dart
+      - name: Phone app, with the band's whole firmware behind it
+        run: flutter analyze && flutter test
+        working-directory: app/phone
+      - name: The same where the clocks change
+        run: TZ=America/New_York flutter test test/repairs_test.dart
+        working-directory: app/phone

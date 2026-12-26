@@ -79,7 +79,7 @@ static void run(int ticks, bool ecg) { /* 40 ms each */
     }
 }
 static uint8_t rx[300], last_status;
-static size_t rn;
+static size_t rn, longest;
 static int frames;
 static uint8_t whole[4096];
 static uint32_t got_pages, got_end;
@@ -92,6 +92,7 @@ static void send(lp0_dev_t *d, const uint8_t *f, size_t n) {
     (void)d;
     memcpy(rx, f, n);
     rn = n;
+    longest = n > longest ? n : longest;
     frames++;
     CHECK(lp0_crc16(f, n - 2) == (f[n - 2] | f[n - 1] << 8), "frame check");
     if (f[0] & 128)
@@ -315,6 +316,14 @@ int main(void) {
     }
     int len = lp0_raw_length(&R, want1);
     CHECK(got_pages == 1 && got_end == want1 + 1 && !lp0_raw_get(&R, want1, 0, b, (size_t)len) && !memcmp(b, whole, (size_t)len), "page over the air");
+    d.frame_max = 182;
+    longest = 0, got_pages = 0;
+    memcpy(rd, &want1, 4), memcpy(rd + 4, &cnt, 4);
+    cmd(&d, LP0_CMD_RAW_READ, rd, 8);
+    while (lp0_raw_pump(&d, 4)) {
+    }
+    CHECK(got_pages == 1 && longest == 182 && !memcmp(b, whole, (size_t)len), "page over a link with short packets, longest frame %d", (int)longest);
+    d.frame_max = 0;
     nd.errs[(R.block * 64u + R.page - 3u)] = 20; /* a page that has gone bad is skipped, not sent wrong */
     chip.held = -1;
     want1 = R.next - 4, cnt = 0xFFFFFFFF;

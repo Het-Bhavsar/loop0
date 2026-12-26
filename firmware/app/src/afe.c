@@ -23,6 +23,20 @@ int afe_ppg(float *g) {
          (float)(sys_rand32_get() % 60);
     return 0;
 }
+int afe_light(bool on) {
+    ARG_UNUSED(on);
+    return 0;
+}
+int afe_spo2(bool on) {
+    ARG_UNUSED(on);
+    return 0;
+}
+int afe_red_ir(float v[2]) { /* ratio 0.52, which the textbook line calls 97 % */
+    float ph = fmodf((float)((n_ppg - 1) % 3000) / LP0_PPG_HZ, 1.0f), w = hump(ph, .18f, .09f) + .35f * hump(ph, .48f, .12f);
+    v[0] = 150000.0f * (1 - .0052f * w) + (float)(sys_rand32_get() % 40);
+    v[1] = 180000.0f * (1 - .0100f * w) + (float)(sys_rand32_get() % 40);
+    return 0;
+}
 int afe_ecg(bool on) {
     ecg_on = on;
     n_ecg = 0;
@@ -133,6 +147,15 @@ int afe_ppg(float *g) {
         return -EIO;
     }
     return 0;
+}
+int afe_light(bool on) {
+    return ready ? adpd4100_run(&chip, on ? ADPD4100_PPG : ADPD4100_STOP) : -EIO;
+}
+int afe_spo2(bool on) {
+    return ready ? adpd4100_run(&chip, on ? ADPD4100_PPG_SPO2 : ADPD4100_PPG) : -EIO;
+}
+int afe_red_ir(float v[2]) {
+    return ready && adpd4100_red_ir(&chip, v) == 0 ? 0 : -EAGAIN;
 }
 int afe_ecg(bool on) {
     return ready ? adpd4100_run(&chip, on ? ADPD4100_PPG_ECG : ADPD4100_PPG) : -EIO;

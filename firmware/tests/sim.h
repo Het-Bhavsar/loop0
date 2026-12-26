@@ -40,7 +40,9 @@ static float ecg_wave(float s, float rr) { /* s = seconds since beat; the T wave
     return G(.10f, .020f, .12f) + G(.175f, .008f, -.12f) + G(.20f, .010f, 1.0f) + G(.225f, .009f, -.22f) +
            G(.20f + .22f * sqrtf(rr), .045f * sqrtf(rr), .28f);
 }
+#ifndef FSIZE
 #define FSIZE (64 * 4096)
+#endif
 static uint8_t fl[FSIZE];
 static int fail_after = -1;
 static int f_read(uint32_t a, void *b, size_t n) {

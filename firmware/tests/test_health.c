@@ -84,6 +84,44 @@ static void lie(float minutes_, float every_min, bool pulse, float shake) { /* t
         CHECK(isfinite(Z.angle) && isfinite(Z.enmo) && Z.enmo >= 0, "angle %f enmo %f", Z.angle, Z.enmo);
     }
 }
+/* blood oxygen: one reading. ratio = true R; perf = infrared pulse as a share; lag = red and infrared late by so many seconds */
+static lp0_spo2_t O;
+static int ox_n, ox_last;
+static bool ox_lit;
+static void ox_send(lp0_dev_t *d, const uint8_t *f, size_t n) {
+    (void)d;
+    CHECK(f[0] == LP0_EVT_SPO2 && n == LP0_SPO2_EVENT_SIZE + 5, "event %d", f[0]);
+    ox_last = f[3 + 10];
+    ox_n++;
+}
+static int ox_light(lp0_dev_t *d, bool on) {
+    (void)d;
+    ox_lit = on;
+    return 0;
+}
+static int oxygen(float ratio, float perf, float noise, float bpm, float move_from, float move_to, bool pulse, float drift, float artefact) {
+    heart_t h = {0};
+    static lp0_ppg_t p;
+    lp0_ppg_init(&p);
+    lp0_spo2_begin(&O);
+    float sway = 0;
+    for (int i = -250;; i++) { /* the pulse has been read for 10 s when it starts, as on a wrist */
+        heart(&h, 0.04, bpm, 25);
+        float t = i * .04f, w = pulse ? ppg_wave(SINCE(h, bpm)) : 0, b = drift * sinf(6.2832f * .25f * t); /* breathing */
+        sway = .8f * sway + artefact * gauss();
+        float g = 200000 * (1 - .0075f * w + b + sway) + 60 * gauss(), r = 150000 * (1 - ratio * perf * w + b + sway) + noise * gauss(),
+              q = 180000 * (1 - perf * w + b + sway) + noise * gauss();
+        lp0_ppg_push(&p, g);
+        if (i < 0)
+            continue;
+        int e = lp0_spo2_push(&O, g, r, q, !(t >= move_from && t < move_to), p.conf);
+        if (e) {
+            CHECK(abs(i - 874) < 2, "took %d samples", i);
+            CHECK((e == LP0_SPO2_DONE) == (O.spo2 > 0), "state %d with %.1f", e, O.spo2);
+            return e;
+        }
+    }
+}
 int main(void) {
     float truth, hr;
     int good;
@@ -162,6 +200,61 @@ int main(void) {
         CHECK(Z.enmo == 0 && fabsf(Z.angle - 90) < 0.1f, "0.98 g gave enmo %f angle %f", Z.enmo, Z.angle);
     }
     printf("sleep: starts after 5 still minutes, ends on a turn, never without a pulse\n");
-    printf(bad ? "%d of %d checks FAILED\n" : "health: all %2$d checks passed\n", bad, done);
+    float off = 0;
+    int cases = 0, none = 0;
+    for (int o = 72; o <= 100; o += 4)
+        for (int bpm = 45; bpm <= 150; bpm += 35)
+            for (int k = 0; k < 5; k++) {
+                float r = (110 - o) / 25.0f;
+                int e = oxygen(r, .010f, 60, bpm, 0, 0, true, .001f, 0);
+                CHECK(e == LP0_SPO2_DONE, "%d %% at %d bpm: state %d, %d good parts", o, bpm, e, O.good);
+                if (e == LP0_SPO2_DONE) off = fmaxf(off, fabsf(O.spo2 - o));
+                cases++;
+            }
+    CHECK(off < 2, "off by %.1f", off);
+    printf("blood oxygen, %d made-up readings from 72 to 100 on the textbook line: worst error of the arithmetic %.1f\n", cases, off);
+    float weak = 0; /* a faint pulse: right, or no number. Never a wrong one */
+    for (int k = 0; k < 200; k++) {
+        int e = oxygen(.52f, .0015f + .00002f * k, 150, 65, 0, 0, true, .001f, 0);
+        none += e != LP0_SPO2_DONE;
+        if (e == LP0_SPO2_DONE) weak = fmaxf(weak, fabsf(O.spo2 - 97));
+    }
+    CHECK(weak < 4 && none > 0, "faint pulse: off by %.1f, %d without a number", weak, none);
+    printf("faint pulse: %d of 200 gave no number, worst error of the others %.1f\n", none, weak);
+    CHECK(oxygen(.52f, .01f, 60, 65, 6, 9, true, .001f, 0) == LP0_SPO2_DONE && fabsf(O.spo2 - 97) < 2, "a short move, then still: %.1f", O.spo2);
+    CHECK(oxygen(.52f, .01f, 60, 65, 6, 25, true, .001f, 0) == LP0_SPO2_MOVED, "moving most of the time");
+    CHECK(oxygen(.52f, .01f, 60, 65, 0, 0, false, .001f, 0) == LP0_SPO2_WEAK, "no pulse: a band on a table");
+    CHECK(oxygen(2.2f, .01f, 60, 65, 0, 0, true, .001f, 0) == LP0_SPO2_WEAK, "55 %%: outside the line, no number");
+    CHECK(oxygen(.1f, .01f, 60, 65, 0, 0, true, .001f, 0) == LP0_SPO2_WEAK, "107 %%: the light is wrong, no number");
+    int shaken = 0; /* light that shakes alike in all colours pulls R towards 1, which reads as 85 %: the classic false alarm */
+    int given = 0;
+    for (int a = 0; a < 9; a++)
+        for (int k = 0; k < 100; k++)
+            if (oxygen(.52f, .01f, 60, 65, 0, 0, true, 0, .0005f * a) == LP0_SPO2_DONE)
+                given++, shaken += O.spo2 < 93;
+    CHECK(shaken == 0 && given >= 200, "%d false low readings of %d", shaken, given);
+    printf("shaking light the motion sensor missed, 900 readings: %d refused, %d falsely low by 4 or more\n", 900 - given, shaken);
+    { /* the run as the phone sees it */
+        lp0_safety_t sf = {0};
+        lp0_dev_t dv = {.send = ox_send, .spo2 = ox_light, .safety = &sf};
+        float v[3] = {2e5f, 1.5e5f, 1.8e5f};
+        for (int c = 0; c < 3; c++) {
+            ox_n = ox_last = 0;
+            dv.spo2_on = ox_lit = true, sf.charging = false;
+            O.run = false;
+            int ticks = 0;
+            for (; dv.spo2_on && ticks < 5000; ticks++) {
+                dv.now_ms += 40;
+                if (c == 1 && ticks == 200) sf.charging = true;
+                lp0_spo2_tick(&dv, &O, c == 2 ? NULL : v, true, 1);
+            }
+            CHECK(!ox_lit && ox_last == (c == 1 ? LP0_SPO2_CHARGER : LP0_SPO2_WEAK), "case %d ended with %d, light %d", c, ox_last, ox_lit);
+            CHECK(ticks <= 1130 && ox_n >= ticks / 25 - 1, "case %d: %d ticks, %d events", c, ticks, ox_n);
+        }
+    }
+    if (bad)
+        printf("%d of %d checks FAILED\n", bad, done);
+    else
+        printf("health: all %d checks passed\n", done);
     return bad != 0;
 }

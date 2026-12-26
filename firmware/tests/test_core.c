@@ -70,6 +70,94 @@ static uint8_t cmd(lp0_dev_t *d, uint8_t c, const void *p, uint8_t n) {
     lp0_receive(d, b, k);
     return rx[3];
 }
+static bool ox_lit;
+static int ox_light(lp0_dev_t *d, bool on) {
+    (void)d;
+    ox_lit = on;
+    return 0;
+}
+/* Is the band on a wrist? The light rests when it is not. Made-up light goes through the real pulse code; after every
+   start the light needs 16 s to find its strength, the longest the sensor driver can take, and shows nothing until then. */
+typedef struct {
+    lp0_worn_t w;
+    lp0_ppg_t p;
+    heart_t h;
+    uint32_t now, lit_at;
+    bool lit;
+    float drift;
+} wrist_t;
+typedef struct {
+    float pulse; /* size of the beat, 0 = no skin under the light. The noise is 60 */
+    float shake; /* g */
+    bool keep;
+} scene_t;
+static int wear(wrist_t *b, int secs, scene_t s) { /* returns the seconds with the light on */
+    int on = 0;
+    for (int i = 0; i < secs * 25; i++) {
+        b->now += 40;
+        b->drift = b->drift * 0.9995f + 8 * gauss();
+        heart(&b->h, 0.04, 58, 40);
+        float light = 200000 + b->drift + 60 * gauss() - s.pulse * ppg_wave(SINCE(b->h, 58));
+        if (b->lit)
+            lp0_ppg_push(&b->p, b->now - b->lit_at < 16000 ? 200000 + 60 * gauss() : light);
+        float g[3] = {s.shake * gauss(), 0.6f + s.shake * gauss(), 0.8f + s.shake * gauss()};
+        bool want = lp0_worn_tick(&b->w, b->now, g, b->lit && b->p.conf > 0.45f, s.keep);
+        if (want && !b->lit) {
+            lp0_ppg_init(&b->p);
+            b->lit_at = b->now;
+        }
+        b->lit = want;
+        on += want;
+    }
+    return on / 25;
+}
+static void worn_test(void) {
+    const scene_t table = {0, 0.003f, false}, asleep = {300, 0.004f, false}, faint = {120, 0.004f, false}, loose = {0, 0.004f, false},
+                  bag = {0, 0.2f, false}, move = {300, 0.2f, false}, shown = {0, 0.003f, true};
+    for (uint32_t t0 = 0;; t0 = 0xFFFFFFFFu - 4 * 3600000u) { /* also across the clock wrap */
+        static wrist_t b;
+        memset(&b, 0, sizeof b);
+        b.now = t0;
+        CHECK(wear(&b, 170, table) == 170, "a fresh start gets three minutes");
+        CHECK(wear(&b, 30, table) < 30 && !b.lit, "then the light rests");
+        int on = wear(&b, 8 * 3600, table);
+        printf("light on a table: on for %.1f %% of 8 hours\n", on / 288.);
+        CHECK(on < 8 * 3600 * 0.15, "rests on a table, on for %d s of 8 h", on);
+        wear(&b, 1, move);
+        CHECK(b.lit, "taken in the hand: on within a second");
+        CHECK(wear(&b, 40, move) == 40 && wear(&b, 7 * 3600, asleep) == 7 * 3600, "worn all night, hardly moving: never rests");
+        on = wear(&b, 7 * 3600, faint);
+        printf("faint pulse, hardly moving: on for %.1f %% of 7 hours\n", on / 252.);
+        CHECK(on > 7 * 3600 * 0.98, "a faint pulse is enough, on for %d s of 7 h", on);
+        wear(&b, 3600, loose); /* the band sits badly in the night */
+        CHECK(!b.lit || b.w.patience == LP0_LOOK_MS, "no pulse for an hour, not moving: rests, looks in between");
+        int s = 0;
+        while (s < 1000 && !(b.lit && b.p.conf > 0.45f))
+            wear(&b, 1, asleep), s++;
+        CHECK(s <= LP0_REST_MS / 1000 + LP0_LOOK_MS / 1000, "pulse back without a movement: found after %d s", s);
+        CHECK(wear(&b, 1800, asleep) == 1800, "and then it stays");
+        CHECK(wear(&b, 3600, bag) == 3600, "moving without a pulse: keeps looking, it may be a run");
+        CHECK(wear(&b, 3600, shown) == 3600, "someone is watching, or it charges: stays on");
+        CHECK(wear(&b, 170, table) == 170, "three minutes after that");
+        wear(&b, 30, table);
+        CHECK(!b.lit, "rests again");
+        wear(&b, 1, shown);
+        CHECK(b.lit, "opened in the app: on at once");
+        lp0_worn_t w = {0};
+        const float lie[3] = {0, 0, 1};
+        uint32_t n = t0;
+        for (; lp0_worn_tick(&w, n, lie, false, false); n += 40) {
+        }
+        for (; !lp0_worn_tick(&w, n, lie, false, false); n += 40) {
+        }
+        bool stays = true;
+        for (uint32_t k = 0; k < 60000; k += 40)
+            stays &= lp0_worn_tick(&w, n + k, lie, k > LP0_LOOK_MS - 4000, false);
+        CHECK(stays, "a pulse that comes in the last seconds of a look is not cut off");
+        if (t0)
+            break;
+    }
+}
 int main(void) {
     CHECK(lp0_crc16((const uint8_t *)"123456789", 9) == 0x29B1, "crc");
     /* pulse: clean, noisy, drifting */
@@ -250,6 +338,59 @@ int main(void) {
         hapt = 0;
         lp0_alarm_tick(&d);
         CHECK(!hapt, "silent after the stop");
+        /* double tap: stops a ringing alarm, else asks for the battery. The motor's own shaking must not count */
+        CHECK(lp0_double_tap(&d) && !d.alarm_on, "tap without an alarm shows the battery");
+        d.unix_s = U;
+        CHECK(!AT(U + 1), "alarm to tap away");
+        d.unix_s = U + 1;
+        lp0_alarm_tick(&d); /* buzzes now */
+        uint32_t b0 = d.now_ms;
+        d.now_ms = b0 + LP0_TAP_QUIET_MS - 1;
+        CHECK(!lp0_double_tap(&d) && d.alarm_on, "a tap during the buzz is not trusted");
+        hapt = 0;
+        d.now_ms = b0 + LP0_ALARM_BUZZ_MS;
+        lp0_alarm_tick(&d);
+        CHECK(!hapt, "but it holds the next buzz back");
+        rx[0] = 0;
+        CHECK(!lp0_double_tap(&d) && !d.alarm_on && rx[0] == LP0_EVT_ALARM_STATE && rx[3] == 2, "so the next tap stops the alarm, and the phone hears it");
+        d.now_ms += 5000;
+        lp0_alarm_tick(&d);
+        CHECK(!hapt, "silent after the tap");
+        CHECK(!cmd(&d, LP0_CMD_HAPTIC, &u, 1) && !lp0_double_tap(&d), "a buzz from the phone is no tap");
+        d.now_ms += LP0_TAP_QUIET_MS;
+        CHECK(lp0_double_tap(&d), "after it, a tap counts again");
+        /* a person who taps in step with the buzz, whatever the first moment: heard at the second try */
+        for (uint32_t first = 0; first < 2000; first += 40) {
+            d.now_ms += 5000;
+            d.unix_s = U;
+            CHECK(!AT(U + 1), "alarm");
+            d.unix_s = U + 1;
+            for (uint32_t t1 = d.now_ms; d.now_ms - t1 <= first + 2000; d.now_ms += 40) {
+                lp0_alarm_tick(&d);
+                if (d.now_ms - t1 == first || d.now_ms - t1 == first + 2000)
+                    lp0_double_tap(&d);
+            }
+            CHECK(!d.alarm_on, "a tap every 2 s stops the alarm at the second one");
+        }
+        /* the motor fools the chip at every buzz: the alarm must still ring its minute out */
+        d.unix_s = U;
+        CHECK(!AT(U + 1), "alarm with a false tap at every buzz");
+        d.unix_s = U + 1;
+        buzz = 0;
+        for (uint32_t t1 = d.now_ms, tap = 0; d.now_ms - t1 < 70000; d.now_ms += 40) {
+            hapt = 0;
+            lp0_alarm_tick(&d);
+            if (hapt) {
+                buzz++;
+                tap = d.now_ms + 600;
+            }
+            if (d.now_ms == tap)
+                lp0_double_tap(&d);
+            if (d.now_ms - t1 < 59000)
+                CHECK(d.alarm_on, "false taps never stop it");
+        }
+        CHECK(buzz >= 20 && !d.alarm_on, "false taps leave most of the buzzes");
+        hapt = 0;
         CHECK(!AT(U + 100), "alarm before a clock jump");
         d.unix_s = U + 100 + LP0_ALARM_LATE_S + 1;
         lp0_alarm_tick(&d);
@@ -342,6 +483,24 @@ int main(void) {
     }
     u = 61;
     CHECK(cmd(&d, LP0_CMD_ECG_START, &u, 1) == LP0_ST_BAD_ARGUMENT, "ecg too long");
+    { /* blood oxygen: refused where it cannot work, never together with an ECG */
+        bool was = s.charging, had = s.fault;
+        uint8_t ph = s.ecg_phase, five = 5;
+        s.charging = s.fault = false, s.ecg_phase = 0, d.spo2 = NULL, d.spo2_on = false;
+        CHECK(cmd(&d, LP0_CMD_SPO2_START, 0, 0) == LP0_ST_NO_SENSOR && !d.spo2_on, "no red and infrared");
+        d.spo2 = ox_light;
+        s.charging = true;
+        CHECK(cmd(&d, LP0_CMD_SPO2_START, 0, 0) == LP0_ST_REFUSED_CHARGING && !ox_lit, "on the charger");
+        s.charging = false, s.ecg_phase = 1;
+        CHECK(cmd(&d, LP0_CMD_SPO2_START, 0, 0) == LP0_ST_BUSY && !ox_lit, "during an ECG");
+        s.ecg_phase = 0;
+        CHECK(cmd(&d, LP0_CMD_SPO2_START, &five, 1) == LP0_ST_BAD_ARGUMENT, "takes no argument");
+        CHECK(!cmd(&d, LP0_CMD_SPO2_START, 0, 0) && d.spo2_on && ox_lit, "start");
+        CHECK(cmd(&d, LP0_CMD_SPO2_START, 0, 0) == LP0_ST_BUSY && cmd(&d, LP0_CMD_ECG_START, &five, 1) == LP0_ST_BUSY, "one at a time");
+        CHECK(!cmd(&d, LP0_CMD_SPO2_STOP, 0, 0) && !d.spo2_on && !ox_lit, "stop");
+        CHECK(!cmd(&d, LP0_CMD_SPO2_STOP, 0, 0), "stop twice");
+        s.charging = was, s.fault = had, s.ecg_phase = ph;
+    }
     uint8_t er[4] = {1, 2, 3, 4};
     CHECK(cmd(&d, LP0_CMD_LOG_ERASE, er, 4) == LP0_ST_BAD_ARGUMENT && d.log->next, "erase needs its key");
     uint8_t rd[8] = {0, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF};
@@ -401,6 +560,14 @@ int main(void) {
     }
     CHECK(d.log->next >= d.log->first, "state after 400,000 random frames");
     printf("random input: 400,000 frames, no crash\n");
+    lp0_minute_t mi = {0}; /* the log holds the average of the minute, not its last second */
+    CHECK(lp0_minute_take(&mi) == 0, "a minute without a pulse");
+    for (int i = 0; i < 60; i++)
+        lp0_minute_push(&mi, i < 20 ? 0 : i < 40 ? 500 : 601);
+    uint16_t av = lp0_minute_take(&mi);
+    CHECK(av == 551, "average of the seconds with a pulse: %d", av);
+    CHECK(lp0_minute_take(&mi) == 0, "the next minute starts empty");
+    worn_test();
     printf("%d checks, %d failed\n", all, bad);
     return bad != 0;
 }

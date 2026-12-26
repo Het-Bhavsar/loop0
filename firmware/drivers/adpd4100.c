@@ -152,10 +152,11 @@ int adpd4100_init(adpd4100_t *d) {
     d->bus.sleep_ms(d->bus.ctx, 5);
     TRY(TABLE(d, 0, common));
     d->led = led_code(6); /* about 10 mA */
+    d->tone_led[0] = d->tone_led[1] = led_code(12);
     return clocks(d);
 }
 static int go(adpd4100_t *d, bool on) {
-    uint16_t slots = d->mode == ADPD4100_PPG_ECG ? 0x0200 : 0;
+    uint16_t slots = d->mode == ADPD4100_PPG_ECG || d->mode == ADPD4100_PPG_SPO2 ? 0x0200 : 0; /* three time slots, or one */
     return adpd4100_write(d, OPMODE, slots | on);
 }
 static int light(adpd4100_t *d, uint16_t base) {
@@ -167,14 +168,25 @@ static int light(adpd4100_t *d, uint16_t base) {
     return adpd4100_write(d, base + LED_34, (uint16_t)((B_SIDE | d->led) << 8 | d->led)); /* green on LED3A and LED4B. LED4A is red */
 #endif
 }
+static int tones(adpd4100_t *d) { /* slot B: red on LED4A and nothing else. Slot C: infrared on LED2A and nothing else */
+    TRY(adpd4100_write(d, SLOT(1) + LED_12, 0));
+    TRY(adpd4100_write(d, SLOT(1) + LED_34, (uint16_t)(d->tone_led[0] << 8)));
+    TRY(adpd4100_write(d, SLOT(2) + LED_12, (uint16_t)(d->tone_led[1] << 8)));
+    return adpd4100_write(d, SLOT(2) + LED_34, 0);
+}
 int adpd4100_run(adpd4100_t *d, adpd4100_mode_t m) {
+#ifdef LP0_SENSOR_E5
+    if (m == ADPD4100_PPG_SPO2) /* which pin drives which colour there was never worked out */
+        return ADPD4100_NONE;
+#endif
     TRY(adpd4100_write(d, OPMODE, 0)); /* p.24: settings may change only in standby */
     if (m != d->mode)
         d->ecg_high = false; /* start each recording on the fine setting */
     d->mode = m;
     d->ecg_n = d->touch_n = d->ecg_clip = 0;
-    d->ppg_new = false;
-    d->agc_wait = ADPD4100_PPG_HZ;
+    d->ppg_new = d->tone_new = false;
+    d->settle = ADPD4100_SPO2_SETTLE;
+    d->agc_wait = m == ADPD4100_PPG_SPO2 ? 5 : ADPD4100_PPG_HZ;
     d->ecg_skip = ADPD4100_ECG_HZ / 4;
     if (m == ADPD4100_STOP)
         return 0;
@@ -188,6 +200,15 @@ int adpd4100_run(adpd4100_t *d, adpd4100_mode_t m) {
     TRY(adpd4100_write(d, at + DECIMATE, two ? BY10 : 0));
     TRY(adpd4100_write(d, at + INTEG_OS, d->integ ? d->integ : 0x0214));
     TRY(light(d, at));
+    if (m == ADPD4100_PPG_SPO2) {
+        for (int s = 1; s < 3; s++) {
+            TRY(TABLE(d, SLOT(s), ppg));
+            TRY(adpd4100_write(d, SLOT(s) + TS_CTRL, 0x4000));
+            TRY(adpd4100_write(d, SLOT(s) + DECIMATE, 0));
+            TRY(adpd4100_write(d, SLOT(s) + INTEG_OS, d->integ ? d->integ : 0x0214));
+        }
+        TRY(tones(d));
+    }
     if (two) {
         TRY(TABLE(d, SLOT(0), ecg));
         TRY(TABLE(d, SLOT(1), touch));
@@ -234,11 +255,22 @@ int adpd4100_poll(adpd4100_t *d) {
     bool two = d->mode == ADPD4100_PPG_ECG;
     TRY(adpd4100_read(d, INT_DATA, &st));
     int s = two ? 2 : 0;
+    bool three = d->mode == ADPD4100_PPG_SPO2;
+    if (three && (st & 7) != 7) /* in the middle of a round: all three next time, so they belong together */
+        return 0;
     if (st >> s & 1) {
         TRY(slot_values(d, s, v));
         d->ppg = (float)v[0] + (float)v[1];
         d->ppg_peak = (float)(v[0] > v[1] ? v[0] : v[1]) / (8192.0f * ADPD4100_PULSES);
         d->ppg_new = true;
+    }
+    if (three) {
+        for (int k = 0; k < 2; k++) {
+            TRY(slot_values(d, 1 + k, v));
+            d->tone[k] = (float)v[0] + (float)v[1];
+            d->tone_peak[k] = (float)(v[0] > v[1] ? v[0] : v[1]) / (8192.0f * ADPD4100_PULSES);
+        }
+        d->tone_new = true;
     }
     if (!two)
         return 0;
@@ -271,6 +303,17 @@ int adpd4100_ppg(adpd4100_t *d, float *light_out) {
         return ADPD4100_NONE;
     d->ppg_new = false;
     *light_out = d->ppg * (10.0f / d->led); /* so a change of LED current does not look like a heartbeat */
+    return 0;
+}
+int adpd4100_red_ir(adpd4100_t *d, float v[2]) {
+    if (!d->tone_new)
+        return ADPD4100_NONE;
+    d->tone_new = false;
+    for (int k = 0; k < 2; k++) {
+        v[k] = d->tone[k] * (10.0f / d->tone_led[k]);
+        if (d->tone_peak[k] > 0.97f || d->tone_peak[k] < 0.01f)
+            return ADPD4100_BUS;
+    }
     return 0;
 }
 int adpd4100_ecg_uv(adpd4100_t *d, int16_t *uv, int max) {
@@ -310,19 +353,39 @@ int adpd4100_learn_open(adpd4100_t *d) {
     d->open_known = true;
     return 0;
 }
+static int level(int c, float peak) {
+    if (peak > 0.80f)
+        c = c * 3 / 4;
+    else if (peak < 0.25f)
+        c = c * 5 / 4 + 1;
+    return led_code(c);
+}
+static int agc3(adpd4100_t *d) { /* a change of current in the middle would spoil the ratio, so only at the start */
+    if (!d->settle)
+        return 0;
+    d->settle--;
+    if (d->agc_wait-- > 0)
+        return 0;
+    int g = level(d->led, d->ppg_peak), r = level(d->tone_led[0], d->tone_peak[0]), i = level(d->tone_led[1], d->tone_peak[1]);
+    if (g == d->led && r == d->tone_led[0] && i == d->tone_led[1])
+        return 0;
+    d->led = g, d->tone_led[0] = r, d->tone_led[1] = i;
+    d->agc_wait = 3;
+    TRY(go(d, false));
+    TRY(light(d, SLOT(0)));
+    TRY(tones(d));
+    return go(d, true);
+}
 int adpd4100_agc(adpd4100_t *d) {
+    if (d->mode == ADPD4100_PPG_SPO2)
+        return agc3(d);
     if (d->mode != ADPD4100_PPG) /* changing the current needs standby, which would break a recording */
         return 0;
     if (d->agc_wait > 0) {
         d->agc_wait--;
         return 0;
     }
-    int c = d->led;
-    if (d->ppg_peak > 0.80f)
-        c = c * 3 / 4;
-    else if (d->ppg_peak < 0.25f)
-        c = c * 5 / 4 + 1;
-    c = led_code(c);
+    int c = level(d->led, d->ppg_peak);
     if (c == d->led)
         return 0;
     d->led = c;

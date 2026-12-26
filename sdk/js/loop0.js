@@ -1,6 +1,6 @@
 // LOOPØ band SDK for the browser (Web Bluetooth) and Node. No dependencies.
-import { Cmd, EcgState, Evt, Flag, MAX_PAYLOAD, REPLY, RawKind, STRUCTS, Status, Stream, UUID } from './protocol.js';
-export { Cmd, EcgState, Evt, Flag, RawKind, Status, Stream, UUID };
+import { Cmd, EcgState, Evt, Flag, MAX_PAYLOAD, REPLY, RawKind, STRUCTS, Spo2State, Status, Stream, UUID } from './protocol.js';
+export { Cmd, EcgState, Evt, Flag, RawKind, Spo2State, Status, Stream, UUID };
 const SIZE = { u8: 1, u16: 2, i16: 2, u32: 4 };
 const NAME = Object.fromEntries(Object.entries(Status).map(([k, v]) => [v, k]));
 
@@ -31,12 +31,12 @@ export function crc32(d) {
   for (const b of d) { c ^= b; for (let i = 0; i < 8; i++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1; }
   return ~c >>> 0;
 }
-/** One 4 KB page of raw signals, or null if it is damaged. ppg [unix_s, counts], acc [unix_s, x, y, z] in g, ecg [unix_s, microvolts]. */
+/** One 4 KB page of raw signals, or null if it is damaged. ppg [unix_s, counts], acc [unix_s, x, y, z] in g, ecg [unix_s, microvolts], red_ir [unix_s, red, infrared]. */
 export function decodeRawPage(b) {
   if (b.length < 28) return null;
   const h = unpack('RAW_PAGE', b), body = b.subarray(28, 28 + h.used), v = new DataView(b.buffer, b.byteOffset + 28, body.length);
   if (h.magic !== 0x31575253 || crc16(b.subarray(0, 26)) !== h.crc16 || body.length !== h.used || crc32(body) !== h.crc32) return null;
-  const o = { seq: h.seq, time: h.time, uptime_ms: h.uptime_ms, ppg: [], acc: [], ecg: [] }, zero = h.time + (h.uptime_ms % 1000) / 1000;
+  const o = { seq: h.seq, time: h.time, uptime_ms: h.uptime_ms, ppg: [], acc: [], ecg: [], red_ir: [] }, zero = h.time + (h.uptime_ms % 1000) / 1000;
   for (let i = 0; i < body.length;) {
     const kind = v.getUint8(i), n = v.getUint8(i + 1), dt = v.getInt16(i + 2, true); i += 4;
     for (let k = 0; k < n; k++) {
@@ -44,6 +44,7 @@ export function decodeRawPage(b) {
       if (kind === RawKind.PPG) { o.ppg.push([t, v.getUint32(i, true)]); i += 4; }
       else if (kind === RawKind.ACC) { o.acc.push([t, ...[0, 2, 4].map((q) => v.getInt16(i + q, true) / 4096)]); i += 6; }
       else if (kind === RawKind.ECG) { o.ecg.push([t, v.getInt16(i, true)]); i += 2; }
+      else if (kind === RawKind.RED_IR) { o.red_ir.push([t, v.getUint32(i, true), v.getUint32(i + 4, true)]); i += 8; }
       else return null;
     }
   }
@@ -51,33 +52,72 @@ export function decodeRawPage(b) {
 }
 const u32 = (...n) => { const b = new Uint8Array(n.length * 4), v = new DataView(b.buffer); n.forEach((x, i) => v.setUint32(i * 4, x, true)); return b; };
 
-export class BandError extends Error { constructor(code) { super(code); this.code = code; } }
+/** code: a name from the protocol's status list, or TIMEOUT, DISCONNECTED, or LINK_FAILED when the transport could not send (its own error is the cause). */
+export class BandError extends Error { constructor(code, cause) { super(code, { cause }); this.code = code; } }
+const ECG_BLOCK = 32;
 
 export class Band extends EventTarget {
-  #t; #seq = 0; #wait = new Map(); #timeout;
-  constructor(transport, timeout = 5000) { super(); this.#t = transport; this.#timeout = timeout; this.damaged = 0; }
-  async connect() { await this.#t.open((f) => this.#frame(f), () => this.dispatchEvent(new Event('disconnect'))); return this; }
-  close() { return this.#t.close(); }
+  #t; #seq = 0; #wait = new Map(); #timeout; #idle; #open = false; #evtSeq = null; #skipped = 0; #ecgOn = false; #oxygenEnd = null;
+  /** timeout: longest wait for an answer. idle: longest silence in a download. Milliseconds, both end in BandError TIMEOUT. */
+  constructor(transport, timeout = 5000, idle = 15000) { super(); this.#t = transport; this.#timeout = timeout; this.#idle = idle; this.damaged = 0; this.missing = []; this.ecgMissing = 0; }
+  async connect() {
+    this.#open = true; this.#evtSeq = null;
+    try { await this.#t.open((f) => this.#frame(f), () => this.#lost()); } catch (e) { this.#open = false; throw e; }
+    return this;
+  }
+  close() { this.#lost(); return this.#t.close(); }
+  #lost() {
+    if (!this.#open) return;
+    this.#open = false; const all = [...this.#wait.values()]; this.#wait.clear();
+    for (const w of all) w.no(new BandError('DISCONNECTED'));
+    this.dispatchEvent(new Event('disconnect'));
+  }
+  /** Samples lost since the last block. Before the first block, one lost event is the note that the recording runs. */
+  #ecgLost() { const n = this.#ecgOn || !this.#skipped ? this.#skipped : this.#skipped - 1; this.#skipped = 0; return n * ECG_BLOCK; }
   #frame(raw) {
     const f = decode(raw);
     if (!f) { this.damaged++; return; }
-    if (f.kind & REPLY) { const k = (f.kind & 127) * 256 + f.seq, w = this.#wait.get(k); if (w) { this.#wait.delete(k); w(f.payload); } return; }
-    const ev = Object.keys(Evt).find((k) => Evt[k] === f.kind);
-    const detail = f.kind === Evt.VITALS ? unpack('VITALS', f.payload) : f.kind === Evt.HRV ? unpack('HRV_EVENT', f.payload) : f.kind === Evt.LOG_RECORD ? unpack('LOG_RECORD', f.payload)
-      : f.kind === Evt.ECG ? new Int16Array(f.payload.buffer.slice(f.payload.byteOffset, f.payload.byteOffset + f.payload.length)) : f.kind === Evt.ECG_STATE ? Object.keys(EcgState).find((k) => EcgState[k] === f.payload[0]) : f.payload;
+    const p = f.payload;
+    if (f.kind & REPLY) { const k = (f.kind & 127) * 256 + f.seq, w = this.#wait.get(k); if (w) { this.#wait.delete(k); w.ok(p); } return; }
+    if (this.#evtSeq !== null) this.#skipped += (f.seq - this.#evtSeq - 1) & 255;
+    this.#evtSeq = f.seq;
+    const ev = Object.keys(Evt).find((k) => Evt[k] === f.kind); let detail = p;
+    if (['VITALS', 'LOG_RECORD'].includes(ev)) detail = unpack(ev, p);
+    else if (ev === 'HRV' || ev === 'SPO2') detail = unpack(`${ev}_EVENT`, p);
+    else if (ev === 'MOTION') { detail = unpack('MOTION_EVENT', p); for (const k of ['x', 'y', 'z']) detail[k] /= 4096; }
+    else if (ev === 'ECG') { detail = new Int16Array(p.buffer.slice(p.byteOffset, p.byteOffset + p.length)); detail.missing = this.#ecgLost(); this.#ecgOn = true; this.ecgMissing += detail.missing; }
+    else if (ev === 'ECG_STATE') {
+      detail = Object.keys(EcgState).find((k) => EcgState[k] === p[0]); const lost = this.#ecgLost();
+      if (this.#ecgOn) this.ecgMissing += lost;
+      this.#ecgOn = p[0] === EcgState.RECORDING;
+    }
     if (ev) this.dispatchEvent(new CustomEvent(ev.toLowerCase(), { detail }));
   }
   async request(cmd, payload) {
-    this.#seq = (this.#seq + 1) & 255; const seq = this.#seq, key = cmd * 256 + seq;
-    const reply = new Promise((ok, no) => {
-      const t = setTimeout(() => { this.#wait.delete(key); no(new BandError('TIMEOUT')); }, this.#timeout);
-      this.#wait.set(key, (p) => { clearTimeout(t); ok(p); });
-    });
-    await this.#t.send(encode(cmd, seq, payload));
-    const p = await reply; if (p[0]) throw new BandError(NAME[p[0]] ?? String(p[0]));
-    return p.slice(1);
+    if (!this.#open) throw new BandError('DISCONNECTED');
+    this.#seq = (this.#seq + 1) & 255; const key = cmd * 256 + this.#seq; let t;
+    const reply = new Promise((ok, no) => { this.#wait.set(key, { ok, no }); t = setTimeout(() => no(new BandError('TIMEOUT')), this.#timeout); });
+    reply.catch(() => {}); // it may fail while the frame is still being sent
+    try {
+      await Promise.race([reply, Promise.resolve(this.#t.send(encode(cmd, this.#seq, payload)))]);
+      const p = await reply;
+      if (!p.length) throw new BandError('BAD_FRAME');
+      if (p[0]) throw new BandError(NAME[p[0]] ?? String(p[0]));
+      return p.slice(1);
+    } catch (e) { throw e instanceof BandError || e instanceof RangeError ? e : new BandError(this.#open ? 'LINK_FAILED' : 'DISCONNECTED', e); } finally { clearTimeout(t); this.#wait.delete(key); }
   }
-  async info() { return unpack('INFO', await this.request(Cmd.GET_INFO)); }
+  /** Sends a command and hands every `kind` event to onPart until `end`. Fails when none of them comes for the idle time, even if live readings go on, or when the link is lost. */
+  #download(cmd, payload, kind, end, onPart) {
+    return new Promise((ok, no) => {
+      let t; const wake = () => { clearTimeout(t); t = setTimeout(() => fail(new BandError('TIMEOUT')), this.#idle); };
+      const stop = () => { clearTimeout(t); this.removeEventListener(kind, part); this.removeEventListener(end, done); this.removeEventListener('disconnect', gone); };
+      const fail = (e) => { stop(); no(e); }, done = () => { stop(); ok(); }, gone = () => fail(new BandError('DISCONNECTED')), part = (e) => { wake(); try { onPart(e.detail); } catch (x) { fail(x); } };
+      this.addEventListener(kind, part); this.addEventListener(end, done); this.addEventListener('disconnect', gone); wake();
+      this.request(cmd, payload).catch(fail);
+    });
+  }
+  /** A band with older firmware sends a shorter INFO. What it does not have is 0; look at `protocol` first. */
+  async info() { const p = await this.request(Cmd.GET_INFO), b = new Uint8Array(Math.max(32, p.length)); b.set(p); return unpack('INFO', b); }
   setTime(d = new Date()) { const b = new Uint8Array(6), v = new DataView(b.buffer); v.setUint32(0, Math.floor(d / 1000), true); v.setInt16(4, -d.getTimezoneOffset(), true); return this.request(Cmd.SET_TIME, b); }
   haptic(effect = 1) { return this.request(Cmd.HAPTIC, Uint8Array.of(effect)); }
   /** Brightness 0 to 255 for the four lights, bottom one first. */
@@ -86,38 +126,59 @@ export class Band extends EventTarget {
   setAlarm(d, effect = 14) { const b = new Uint8Array(5); new DataView(b.buffer).setUint32(0, d ? Math.floor(d / 1000) : 0, true); b[4] = effect; return this.request(Cmd.ALARM, b); }
   showBattery() { return this.request(Cmd.SHOW_BATTERY); }
   stream(bits) { return this.request(Cmd.STREAM, Uint8Array.of(bits)); }
-  /** Start with nothing on the metal frame, then rest a finger on it within 10 s. Watch 'ecg' and 'ecg_state'. */
-  startEcg(seconds = 30) { return this.request(Cmd.ECG_START, Uint8Array.of(seconds)); }
+  /** Start with nothing on the metal frame, then rest a finger on it within 10 s. Watch 'ecg' and 'ecg_state'.
+   * The Int16Array of an 'ecg' event has `missing`: samples lost on the way just before it. Never join the two sides, leave a gap of that length. ecgMissing is the total.
+   * The gap comes from the numbers of the band's events, which other live signals share: stream nothing else to get it exactly. */
+  startEcg(seconds = 30) { this.#ecgOn = false; this.#skipped = 0; this.ecgMissing = 0; return this.request(Cmd.ECG_START, Uint8Array.of(seconds)); }
   stopEcg() { return this.request(Cmd.ECG_STOP); }
-  async sync(since = 0, onProgress) {
-    const r = await this.request(Cmd.LOG_INFO), v = new DataView(r.buffer, r.byteOffset, r.byteLength), start = Math.max(v.getUint32(0, true), since), total = v.getUint32(4, true) - start, out = [];
+  /** Blood oxygen, 35 s with the arm still. AN ESTIMATE, NOT CALIBRATED: it can be wrong by many per cent, never use it to decide about health.
+   * Resolves to { state, percent, ratio, perfusionPct }; percent is null unless state is 'DONE' (or MOVED, WEAK, CHARGER, and STOPPED after stopSpo2). */
+  async spo2(onProgress) {
+    if (this.#oxygenEnd) throw new BandError('BUSY');
     return new Promise((ok, no) => {
-      const rec = (e) => { out.push(e.detail); onProgress?.(out.length, total); };
-      const end = () => { stop(); ok(out); }, gone = () => { stop(); no(new BandError('DISCONNECTED')); };
-      const stop = () => { this.removeEventListener('log_record', rec); this.removeEventListener('log_end', end); this.removeEventListener('disconnect', gone); };
-      this.addEventListener('log_record', rec); this.addEventListener('log_end', end); this.addEventListener('disconnect', gone);
-      this.request(Cmd.LOG_READ, u32(start, 0xffffffff)).catch((e) => { stop(); no(e); });
+      let t; const wake = () => { clearTimeout(t); t = setTimeout(() => { stop(); no(new BandError('TIMEOUT')); }, this.#idle); };
+      const on = ({ detail: d }) => {
+        wake(); if (d.state === Spo2State.MEASURING) { onProgress?.(d.progress_pct); return; }
+        stop(); const good = d.state === Spo2State.DONE;
+        ok({ state: Object.keys(Spo2State).find((k) => Spo2State[k] === d.state), percent: good ? d.spo2_x10 / 10 : null, ratio: good ? d.ratio_x1000 / 1000 : null, perfusionPct: good ? d.perfusion_x1000 / 1000 : null });
+      };
+      const gone = () => { stop(); no(new BandError('DISCONNECTED')); };
+      const stop = () => { clearTimeout(t); this.#oxygenEnd = null; this.removeEventListener('spo2', on); this.removeEventListener('disconnect', gone); };
+      this.#oxygenEnd = () => { stop(); ok({ state: 'STOPPED', percent: null, ratio: null, perfusionPct: null }); };
+      this.addEventListener('spo2', on); this.addEventListener('disconnect', gone); wake();
+      this.request(Cmd.SPO2_START).catch((e) => { stop(); no(e); });
     });
+  }
+  /** Ends the running spo2() at once, so that it cannot take the result of the next one. */
+  stopSpo2() { this.#oxygenEnd?.(); return this.request(Cmd.SPO2_STOP); }
+  /** Every stored minute from `since` on. Keep the last index + 1 for the next time. A `since` beyond the end means another band, or an erased log: it starts again from the first
+   * record. Records lost on the way are asked for again; `missing` has the numbers that never came. */
+  async sync(since = 0, onProgress) {
+    this.missing = []; const r = await this.request(Cmd.LOG_INFO), v = new DataView(r.buffer, r.byteOffset, r.byteLength), first = v.getUint32(0, true), end = v.getUint32(4, true);
+    const start = since > end ? first : Math.max(first, since), got = new Map(); let ask = Array.from({ length: end - start }, (_, i) => start + i);
+    while (ask.length) {
+      const before = got.size, a = ask[0], n = ask.at(-1) + 1 - a;
+      try {
+        await this.#download(Cmd.LOG_READ, u32(a, n), 'log_record', 'log_end', (d) => { if (d.index >= start && d.index < end) { got.set(d.index, d); onProgress?.(got.size, end - start); } });
+      } catch (e) { if (e.code !== 'TIMEOUT' || got.size === before) throw e; } // else only the end of the download was lost
+      ask = ask.filter((i) => !got.has(i));
+      if (got.size === before) { this.missing = ask; break; }
+    }
+    return [...got.values()].sort((a, b) => a.index - b.index);
   }
   async rawInfo() { return unpack('RAW_INFO', await this.request(Cmd.RAW_INFO)); }
   /** Raw signals from page `since` on; onPage(page) for each. Keep the last seq + 1. A damaged page is left out. */
   async rawSync(since = 0, onPage) {
-    const i = await this.rawInfo(), start = since > i.next ? i.first : Math.max(i.first, since); let seq = -1, len = 0, buf = new Uint8Array(4096), n = 0;
-    return new Promise((ok, no) => {
-      let t; const wake = () => { clearTimeout(t); t = setTimeout(() => { stop(); no(new BandError('TIMEOUT')); }, 15000); };
-      const part = ({ detail: d }) => {
-        wake(); const v = new DataView(d.buffer, d.byteOffset), off = v.getUint16(4, true);
-        if (off === 0) { seq = v.getUint32(0, true); len = 0; }
-        if (seq !== v.getUint32(0, true) || len !== off) { seq = -1; return; }
-        buf.set(d.subarray(6), off); len += d.length - 6;
-        const page = len >= 28 && len === 28 + (buf[20] | (buf[21] << 8)) ? decodeRawPage(buf.slice(0, len)) : null;
-        if (page) { seq = -1; n++; onPage?.(page); }
-      };
-      const end = () => { stop(); ok(n); }, gone = () => { stop(); no(new BandError('DISCONNECTED')); };
-      const stop = () => { clearTimeout(t); this.removeEventListener('raw_part', part); this.removeEventListener('raw_end', end); this.removeEventListener('disconnect', gone); };
-      this.addEventListener('raw_part', part); this.addEventListener('raw_end', end); this.addEventListener('disconnect', gone); wake();
-      this.request(Cmd.RAW_READ, u32(start, 0xffffffff)).catch((e) => { stop(); no(e); });
+    const i = await this.rawInfo(), start = since > i.next ? i.first : Math.max(i.first, since), buf = new Uint8Array(4096); let seq = -1, len = 0, n = 0;
+    await this.#download(Cmd.RAW_READ, u32(start, 0xffffffff), 'raw_part', 'raw_end', (d) => {
+      const v = new DataView(d.buffer, d.byteOffset), off = v.getUint16(4, true);
+      if (off === 0) { seq = v.getUint32(0, true); len = 0; }
+      if (seq !== v.getUint32(0, true) || len !== off) { seq = -1; return; }
+      buf.set(d.subarray(6), off); len += d.length - 6;
+      const page = len >= 28 && len === 28 + (buf[20] | (buf[21] << 8)) ? decodeRawPage(buf.slice(0, len)) : null;
+      if (page) { seq = -1; n++; onPage?.(page); }
     });
+    return n;
   }
   rawErase() { return this.request(Cmd.RAW_ERASE, u32(0x45524153)); }
   eraseLog() { return this.request(Cmd.LOG_ERASE, u32(0x45524153)); }

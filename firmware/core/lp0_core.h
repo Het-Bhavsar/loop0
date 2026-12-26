@@ -34,6 +34,15 @@ typedef struct {
     float activity;
 } lp0_motion_t;
 void lp0_motion_push(lp0_motion_t *m, float ax_g, float ay_g, float az_g); /* 25 Hz */
+#define LP0_MOVING 0.06f /* activity above this: LP0_FLAG_MOVING */
+
+/* The pulse of the minute log: the average of the seconds with a clear pulse. The sleep stages learned from such averages. */
+typedef struct {
+    uint32_t sum;
+    uint16_t n;
+} lp0_minute_t;
+void lp0_minute_push(lp0_minute_t *m, uint16_t hr_x10); /* once a second, 0 without a clear pulse */
+uint16_t lp0_minute_take(lp0_minute_t *m);              /* bpm x 10, 0 without any, and starts the next minute */
 
 #define LP0_ECG_HZ 250
 typedef struct {
@@ -67,6 +76,23 @@ int lp0_log_get(lp0_log_t *l, uint32_t index, lp0_log_record_t *r); /* 0 ok, -1 
 int lp0_log_clear(lp0_log_t *l); /* empty at once; lp0_log_tick erases the old sectors, 45 ms each */
 void lp0_log_tick(lp0_log_t *l); /* every tick: erases at most one sector */
 
+/* ---- is the band on a wrist? ---- The light rests when it is not. A wrong guess must cost little, so any movement
+ * brings the light back at once, and without one it looks again every five minutes. */
+#define LP0_DARK_AFTER_MS 180000 /* no pulse for so long, */
+#define LP0_STILL_MS 20000       /* and no movement for so long: rest */
+#define LP0_REST_MS 300000       /* then look again */
+#define LP0_LOOK_MS 40000        /* for so long: up to 16 s to set the light, 8 s for a first pulse, 10 s to be sure */
+#define LP0_SURE 0.63f           /* share of clear pulse, fading over 10 s: 10 s without a break, or 14 s of a faint one.
+                                    Noise alone looked like a pulse for up to 9 s in 40 made-up hours */
+#define LP0_UNSURE 0.3f          /* above this it does not give up yet */
+#define LP0_MOVED_G 0.05f        /* against the last 2 s, on any axis. Not tried on a wrist */
+typedef struct {
+    bool started, dark;
+    float slow[3], sure;
+    uint32_t since, moved, patience;
+} lp0_worn_t;
+/* 25 times a second. pulse: clear right now. keep: someone needs the light. Returns true when the light should be on. */
+bool lp0_worn_tick(lp0_worn_t *w, uint32_t now_ms, const float g[3], bool pulse, bool keep);
 /* ---- safety ---- */
 typedef struct {
     bool charging, led_on, ecg_on, fault;
@@ -90,8 +116,11 @@ typedef struct lp0_dev {
     int (*battery)(struct lp0_dev *d);                                    /* show it on the four lights */
     int (*contact)(struct lp0_dev *d); /* is skin on the metal frame? 1 yes, 0 no, -1 cannot tell */
     int (*ecg)(struct lp0_dev *d, bool on);
+    int (*spo2)(struct lp0_dev *d, bool on); /* red and infrared light on or off. NULL = not there */
+    bool spo2_on;                            /* asked for by the phone; lp0_spo2_tick (lp0_health.h) ends it */
     void (*set_time)(struct lp0_dev *d, uint32_t unix_s, int16_t tz_min);
     bool (*room)(struct lp0_dev *d); /* may another data frame go out now? NULL = always */
+    uint16_t frame_max; /* longest frame the link takes; 0 = no limit. Some phones allow 182 bytes, less than our longest */
     lp0_log_t *log;
     struct lp0_raw *raw; /* NULL = no raw log */
     lp0_safety_t *safety;
@@ -103,6 +132,7 @@ typedef struct lp0_dev {
     int raw_len, raw_off;
     uint32_t unix_s;                 /* the clock, set by the app every tick */
     uint32_t alarm_at, alarm_t0, alarm_buzz; /* alarm_at = clock time, 0 = none */
+    uint32_t buzz_ms; /* when the motor last started */
     uint8_t alarm_effect;
     bool alarm_on;
 } lp0_dev_t;
@@ -114,13 +144,19 @@ void lp0_receive(lp0_dev_t *d, const uint8_t *frame, size_t n);
  * Returns true while ECG samples should be sent. */
 bool lp0_ecg_tick(lp0_dev_t *d);
 
-/* Wake-up alarm: buzzes every 2 s for a minute, or until the phone says stop. Call every tick.
+/* Wake-up alarm: buzzes every 2 s for a minute, or until the phone or a double tap stops it. Call every tick.
  * It lives in memory only: after a reset the phone must send it again, as it does with the clock. */
 #define LP0_ALARM_LEN_MS 60000
 #define LP0_ALARM_BUZZ_MS 2000
+#define LP0_ALARM_HOLD_MS 400 /* added to that pause after a tap that did not count */
 #define LP0_ALARM_LATE_S 600 /* clock jumped past it by more than this: drop it, do not ring at a wrong hour */
 #define LP0_ALARM_AHEAD_S (8 * 86400u)
 void lp0_alarm_tick(lp0_dev_t *d);
+/* The wearer tapped twice. Stops a ringing alarm; true = there was none, show the battery. The motor shakes the motion
+   chip too, so a tap reported this soon after a buzz began is not believed: the buzz plus the 0.5 s the chip looks
+   back. It does hold the next buzz off, so that a second try falls into silence. */
+#define LP0_TAP_QUIET_MS 1000
+bool lp0_double_tap(lp0_dev_t *d);
 /* On the charger, but the battery does not fill: true after 30 minutes without a gain below 95 %.
  * The gauge is the only witness, so it cannot say why: hot, cold, metal between, pack not on right. */
 typedef struct {

@@ -1,5 +1,5 @@
 No.	Quantity	Comment	Designator	Footprint	Value	Manufacturer Part	Manufacturer	Supplier Part	Supplier
-1	1	Loop0_WPAD	P1	Loop0:WIRE_PAD_0.9x1.1	to J2.1				
-2	1	Loop0_WPAD	P2	Loop0:WIRE_PAD_0.9x1.1	to J2.2				
-3	1	Loop0_WPAD	P3	Loop0:WIRE_PAD_0.9x1.1	behind P1				
-4	1	Loop0_WPAD	P4	Loop0:WIRE_PAD_0.9x1.1	behind P2				
+1	1	Loop0_WPAD	P1	Loop0:WIRE_PAD_0.9x1.1	to J2.1	pad on the board	NO PART		
+2	1	Loop0_WPAD	P2	Loop0:WIRE_PAD_0.9x1.1	to J2.2	pad on the board	NO PART		
+3	1	Loop0_WPAD	P3	Loop0:WIRE_PAD_0.9x1.1	behind P1	pad on the board	NO PART		
+4	1	Loop0_WPAD	P4	Loop0:WIRE_PAD_0.9x1.1	behind P2	pad on the board	NO PART		

@@ -1,0 +1,56 @@
+LOOP0 GreenPAK, SLG46826V, file version 1
+Bits from the Renesas SLG46826 datasheet rev. 3.25, table 59. Made by build.py.
+
+bits        byte    value   meaning
+1191:1184   0x94    0x80    LUT0: high only when all three inputs are high (LEDs allowed, no charger, kicks arriving)
+53:48       0x06    0xA     LUT0 input 0: pin 17, "LEDs allowed" from the Ambiq
+59:54       0x06    0x9     LUT0 input 1: pin 16, high while there is no charger
+65:60       0x07    0x1D    LUT0 input 2: timer 1, kicks arriving
+1199:1192   0x95    0x55    LUT1: the opposite of input 0
+71:66       0x08    0x22    LUT1 input 0: timer 3, the reset pulse
+1040        0x82    0x1     Oscillator 0 (2.048 kHz) always on
+1041        0x82    0x0     its matrix line can only switch it off, and is tied low
+1044:1043   0x82    0x0     pre-divider 1
+353:348     0x2B    0x0     oscillator 0 power-down: never
+1341:1337   0xA7    0x1     Timer 1 on its own
+221:216     0x1B    0x7     timer 1 input: pin 13, the kick
+1355:1352   0xA9    0x8     timer 1 clock: 2.048 kHz / 64
+1359:1356   0xA9    0x6     timer 1: frequency detect, both edges
+1367:1360   0xAA    0x1F    timer 1 data 31: 1.0 s
+1343:1342   0xA7    0x1     timer 1 starts low
+1368        0xAB    0x0     timer 1 not inverted
+1375:1372   0xAB    0x1     Timer 2 on its own
+1394        0xAE    0x0     the same setting, fifth bit
+239:234     0x1D    0x7     timer 2 input: pin 13, the kick
+1387:1384   0xAD    0x9     timer 2 clock: 2.048 kHz / 512
+1391:1388   0xAD    0x6     timer 2: frequency detect, both edges
+1407:1400   0xAF    0x1F    timer 2 data 31: 8.0 s
+1393:1392   0xAE    0x1     timer 2 starts low
+1395        0xAE    0x0     timer 2 not inverted
+1413:1409   0xB0    0x1     Timer 3 on its own
+257:252     0x1F    0x21    timer 3 input: timer 2
+1427:1424   0xB2    0x6     timer 3 clock: 2.048 kHz
+1431:1428   0xB2    0x4     timer 3: one-shot on the falling edge
+1439:1432   0xB3    0x28    timer 3 data 40: 20 ms
+1415:1414   0xB0    0x1     timer 3 starts low
+1440        0xB4    0x0     timer 3 not inverted
+783:776     0x61    0x80    Pin 2 (LED_SAFE): output, push-pull 1x
+407:402     0x32    0x12    pin 2 follows LUT0
+863:856     0x6B    0x88    Pin 12 (LED_EN): output, open drain 1x
+467:462     0x39    0x1D    pin 12 follows timer 1: low = watchdog tripped
+871:864     0x6C    0x2     Pin 13 (WDT_KICK): low-voltage input, no pull
+479:474     0x3B    0x0     pin 13 never drives
+895:888     0x6F    0x2     Pin 16 (CHG_PG): low-voltage input, no pull
+503:498     0x3E    0x0     pin 16 never drives
+903:896     0x70    0x22    Pin 17 (GPAK_IRQ): low-voltage input, 100k pull-down
+515:510     0x3F    0x0     pin 17 never drives
+911:904     0x71    0x8     Pin 18 (MCU_RST): open drain 1x
+521:516     0x40    0x13    pin 18 follows LUT1: low during the reset pulse
+527:522     0x41    0x3F    pin 18 output stage on
+855:848     0x6A    0x80    Pin 10 (not connected): output, low
+461:456     0x39    0x0     pin 10 low
+834:833     0x68    0x2     SCL: low-voltage input
+842:841     0x69    0x2     SDA: low-voltage input
+1619:1616   0xCA    0x1     I2C address stays 0x08 to 0x0F
+1623:1620   0xCA    0x0     the address does not depend on pins
+1631:1624   0xCB    0x1     pattern ID: LOOP0 file version

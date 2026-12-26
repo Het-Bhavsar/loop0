@@ -42,24 +42,30 @@ async def main():
         n = 0; peak = 0
         async for block in b.ecg(6): n += len(block); peak = max(peak, max(block))
         assert 6 * 250 - 96 <= n <= 6 * 250 and b.ecg_end == 'FINISHED' and 800 < peak < 1200, (n, peak)
+        steps = []; ox = await b.spo2(steps.append); assert b.spo2_end == "DONE" and abs(ox.percent - 97) < 2 and abs(ox.ratio - .52) < .08 and .3 < ox.perfusion_pct < 2, ox
+        assert steps == sorted(steps) and len(steps) > 25 and steps[-1] < 100, steps
         for call in (b.haptic(0), b.request(99)):
             try: await call; raise SystemExit("bad request accepted")
             except BandError as e: assert e.code in ("BAD_ARGUMENT", "UNKNOWN")
         # raw signals from the NAND flash: the ECG just made must be on the band as well, sample for sample evenly spaced
         r = await b.raw_info(); assert r.state == 2 and r.next > r.first and not r.lost, r
         pages = [x async for x in b.raw_sync()]; assert [x.seq for x in pages] == list(range(r.first, pages[-1].seq + 1)) and pages[-1].seq + 1 >= r.next
-        uv = [s for x in pages for s in x.ecg]; light = [s for x in pages for s in x.ppg]; acc = [s for x in pages for s in x.acc]
+        uv = [s for x in pages for s in x.ecg]; light = [s for x in pages for s in x.ppg]; acc = [s for x in pages for s in x.acc]; tone = [s for x in pages for s in x.red_ir]
+        assert 860 < len(tone) < 890 and all(140000 < s[1] < 155000 and 170000 < s[2] < 185000 for s in tone) and all(abs(q[0] - o[0] - .04) < .001 for o, q in zip(tone, tone[1:])), len(tone)
         assert n - 64 <= len(uv) <= n + 64 and 800 < max(s[1] for s in uv) < 1200, (len(uv), n)
         assert all(abs(q[0] - o[0] - .004) < .05 for o, q in zip(uv, uv[1:])) and all(abs(q[0] - o[0] - .04) < .001 for o, q in zip(light, light[1:]))
         assert 195000 < min(s[1] for s in light) and abs(statistics.mean(s[3] for s in acc) - 1) < .01 and abs(light[-1][0] - 1_800_000_000) < 200
         assert [x.seq async for x in b.raw_sync(since=10**9)][0] == r.first and [x.seq async for x in b.raw_sync(since=r.next - 1)][0] == r.next - 1
         await b.raw_erase(); r = await b.raw_info(); assert r.first == r.next and [x async for x in b.raw_sync()] == []
         await b.erase_log(); assert (await b.info()).log_count == 0 and b.damaged == 0
-        print(f"python: live rate {hr:.1f} (simulated 62), variability {h.rmssd_x10 / 10:.0f} ms, night {q['asleep_min']} min asleep, 1440 records synced, ECG {n} samples, {len(pages)} raw pages with {len(uv)} ECG and {len(light)} light samples")
+        print(f"python: live rate {hr:.1f} (simulated 62), variability {h.rmssd_x10 / 10:.0f} ms, night {q['asleep_min']} min asleep, 1440 records synced, blood oxygen {ox.percent:.1f} (simulated 97), ECG {n} samples, {len(pages)} raw pages with {len(uv)} ECG and {len(light)} light samples")
     async with Band(SimTransport(SIM, speed=20, charging=True)) as b:
         try:
             async for _ in b.ecg(5): raise SystemExit("ECG ran on the charger")
         except BandError as e: assert e.code == "REFUSED_CHARGING"; print("python: ECG on the charger is refused")
+    async with Band(SimTransport(SIM, speed=20, charging=True)) as b:
+        try: await b.spo2(); raise SystemExit("SpO2 ran on the charger")
+        except BandError as e: assert e.code == "REFUSED_CHARGING"
     async with Band(SimTransport(SIM, speed=20, frame_on_skin=True)) as b:
         try:
             async for _ in b.ecg(5): raise SystemExit("ECG ran with the frame on the wrist")

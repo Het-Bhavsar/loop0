@@ -141,6 +141,15 @@ void lp0_motion_push(lp0_motion_t *m, float ax, float ay, float az) {
     if (m->g < 0.02f)
         m->high = false;
 }
+void lp0_minute_push(lp0_minute_t *m, uint16_t hr_x10) {
+    m->sum += hr_x10;
+    m->n += hr_x10 > 0;
+}
+uint16_t lp0_minute_take(lp0_minute_t *m) {
+    uint16_t hr = m->n ? (uint16_t)((m->sum + m->n / 2) / m->n) : 0;
+    m->sum = m->n = 0;
+    return hr;
+}
 /* ------------------------------------------------------------------ ECG */
 bool lp0_ecg_push(lp0_ecg_t *e, float v) {
     if (e->t == 0)
@@ -317,6 +326,35 @@ void lp0_log_tick(lp0_log_t *l) {
         l->f->erase(a);
     l->wipe--;
 }
+/* --------------------------------------------------------------- on a wrist? */
+bool lp0_worn_tick(lp0_worn_t *w, uint32_t now, const float g[3], bool pulse, bool keep) {
+    if (!w->started) {
+        *w = (lp0_worn_t){.started = true, .slow = {g[0], g[1], g[2]}, .since = now, .moved = now, .patience = LP0_DARK_AFTER_MS};
+    }
+    bool moved = false;
+    for (int a = 0; a < 3; a++) {
+        float d = g[a] - w->slow[a];
+        w->slow[a] += 0.02f * d;
+        moved |= fabsf(d) > LP0_MOVED_G;
+    }
+    if (moved)
+        w->moved = now;
+    w->sure += 0.004f * (pulse - w->sure);
+    if (w->dark) {
+        if (keep || moved || now - w->since >= LP0_REST_MS) {
+            w->dark = false;
+            w->since = now;
+            w->patience = LP0_LOOK_MS;
+        }
+    } else if (keep || w->sure > LP0_SURE) {
+        w->since = now;
+        w->patience = LP0_DARK_AFTER_MS;
+    } else if (w->sure < LP0_UNSURE && now - w->since >= w->patience && now - w->moved >= LP0_STILL_MS) {
+        w->dark = true;
+        w->since = now;
+    }
+    return !w->dark;
+}
 /* --------------------------------------------------------------- safety */
 bool lp0_safety_ecg_allowed(const lp0_safety_t *s) {
     return !s->charging && !s->fault;
@@ -370,6 +408,11 @@ static void reply(lp0_dev_t *d, uint8_t cmd, uint8_t seq, uint8_t st, const uint
         memcpy(q + 1, p, n);
     d->send(d, b, lp0_frame(b, cmd | LP0_REPLY, seq, q, n + 1));
 }
+static void alarm_off(lp0_dev_t *d) {
+    uint8_t e = 2;
+    d->alarm_on = false;
+    lp0_event(d, LP0_EVT_ALARM_STATE, &e, 1);
+}
 void lp0_receive(lp0_dev_t *d, const uint8_t *f, size_t n) {
     if (n < 5 || f[2] != n - 5 || lp0_crc16(f, n - 2) != (f[n - 2] | f[n - 1] << 8)) {
         reply(d, n ? f[0] & 0x7F : 0, n > 1 ? f[1] : 0, LP0_ST_BAD_FRAME, 0, 0);
@@ -386,6 +429,7 @@ void lp0_receive(lp0_dev_t *d, const uint8_t *f, size_t n) {
     case LP0_CMD_GET_INFO:
         NEED(0) d->info.protocol = LP0_PROTOCOL;
         d->info.log_count = d->log ? d->log->next - d->log->first : 0;
+        d->info.time = d->unix_s;
         lp0_info_pack(&d->info, o);
         on = LP0_INFO_SIZE;
         break;
@@ -408,7 +452,7 @@ void lp0_receive(lp0_dev_t *d, const uint8_t *f, size_t n) {
             st = LP0_ST_REFUSED_CHARGING;
             break;
         }
-        if (d->safety->ecg_phase) {
+        if (d->safety->ecg_phase || d->spo2_on) {
             st = LP0_ST_BUSY;
             break;
         }
@@ -431,15 +475,40 @@ void lp0_receive(lp0_dev_t *d, const uint8_t *f, size_t n) {
         d->safety->ecg_until = d->now_ms + LP0_ECG_WAIT_MS;
         break;
     case LP0_CMD_ECG_STOP:
-        NEED(0) d->safety->ecg_on = false;
+        NEED(0) if (!d->safety->ecg_phase) { /* nothing runs: starting the sensor again would spoil its rest or a blood oxygen reading */
+            break;
+        }
+        d->safety->ecg_on = false;
         d->safety->ecg_phase = 0;
         d->ecg(d, false);
+        break;
+    case LP0_CMD_SPO2_START:
+        NEED(0) if (!lp0_safety_ecg_allowed(d->safety)) { /* on the charger the GreenPAK has cut the light */
+            st = LP0_ST_REFUSED_CHARGING;
+            break;
+        }
+        if (d->safety->ecg_phase || d->spo2_on) {
+            st = LP0_ST_BUSY;
+            break;
+        }
+        if (!d->spo2 || d->spo2(d, true)) {
+            st = LP0_ST_NO_SENSOR;
+            break;
+        }
+        d->spo2_on = true;
+        break;
+    case LP0_CMD_SPO2_STOP:
+        NEED(0) if (d->spo2_on) {
+            d->spo2_on = false;
+            d->spo2(d, false);
+        }
         break;
     case LP0_CMD_HAPTIC:
         NEED(1) if (p[0] < 1 || p[0] > 123) {
             st = LP0_ST_BAD_ARGUMENT;
             break;
         }
+        d->buzz_ms = d->now_ms;
         if (d->haptic(d, p[0]))
             st = LP0_ST_NO_SENSOR;
         break;
@@ -455,11 +524,8 @@ void lp0_receive(lp0_dev_t *d, const uint8_t *f, size_t n) {
             st = LP0_ST_BAD_ARGUMENT;
             break;
         }
-        if (d->alarm_on) {
-            d->alarm_on = false;
-            uint8_t e = 2;
-            lp0_event(d, LP0_EVT_ALARM_STATE, &e, 1);
-        }
+        if (d->alarm_on)
+            alarm_off(d);
         d->alarm_at = at;
         d->alarm_effect = p[4];
         break;
@@ -588,7 +654,6 @@ bool lp0_ecg_tick(lp0_dev_t *d) {
 }
 /* ----------------------------------------------------------- alarm, charging watch */
 void lp0_alarm_tick(lp0_dev_t *d) {
-    uint8_t e;
     if (d->alarm_at && d->unix_s >= d->alarm_at) {
         bool late = d->unix_s - d->alarm_at > LP0_ALARM_LATE_S;
         d->alarm_at = 0;
@@ -596,20 +661,28 @@ void lp0_alarm_tick(lp0_dev_t *d) {
             d->alarm_on = true;
             d->alarm_t0 = d->now_ms;
             d->alarm_buzz = d->now_ms - LP0_ALARM_BUZZ_MS;
-            e = 1;
+            uint8_t e = 1;
             lp0_event(d, LP0_EVT_ALARM_STATE, &e, 1);
         }
     }
     if (!d->alarm_on)
         return;
     if (d->now_ms - d->alarm_t0 >= LP0_ALARM_LEN_MS) {
-        d->alarm_on = false;
-        e = 2;
-        lp0_event(d, LP0_EVT_ALARM_STATE, &e, 1);
-    } else if (d->now_ms - d->alarm_buzz >= LP0_ALARM_BUZZ_MS) {
-        d->alarm_buzz = d->now_ms;
+        alarm_off(d);
+    } else if ((int32_t)(d->now_ms - d->alarm_buzz) >= LP0_ALARM_BUZZ_MS) {
+        d->alarm_buzz = d->buzz_ms = d->now_ms;
         d->haptic(d, d->alarm_effect);
     }
+}
+bool lp0_double_tap(lp0_dev_t *d) {
+    bool own_buzz = d->now_ms - d->buzz_ms < LP0_TAP_QUIET_MS;
+    if (!d->alarm_on)
+        return !own_buzz;
+    if (own_buzz) /* a little longer than the usual pause: else somebody who taps every 2 s would meet a new buzz each time */
+        d->alarm_buzz = d->now_ms + LP0_ALARM_HOLD_MS;
+    else
+        alarm_off(d);
+    return false;
 }
 bool lp0_charge_stuck(lp0_charge_t *c, uint32_t now, bool charging, uint8_t pct) {
     if (!charging || !c->was || pct > c->pct) { /* just put on, or it gained: the clock starts again */
@@ -682,6 +755,9 @@ bool lp0_log_pump(lp0_dev_t *d, int budget) {
 }
 bool lp0_raw_pump(lp0_dev_t *d, int budget) {
     uint8_t b[LP0_MAX_PAYLOAD];
+    int most = sizeof b - 6;
+    if (d->frame_max && d->frame_max < sizeof b + 5)
+        most = d->frame_max > 11 + 5 ? d->frame_max - 11 : 5; /* 5 frame bytes and 6 in front of the data */
     while (d->raw_left && budget-- && room(d)) {
         for (int i = 0; i < 4; i++)
             b[i] = (uint8_t)(d->raw_pos >> 8 * i);
@@ -693,7 +769,7 @@ bool lp0_raw_pump(lp0_dev_t *d, int budget) {
         if (!d->raw_off)
             d->raw_len = lp0_raw_length(d->raw, d->raw_pos);
         int n = d->raw_len - d->raw_off;
-        n = n > (int)sizeof b - 6 ? (int)sizeof b - 6 : n;
+        n = n > most ? most : n;
         b[4] = (uint8_t)d->raw_off;
         b[5] = (uint8_t)(d->raw_off >> 8);
         if (n > 0 && !lp0_raw_get(d->raw, d->raw_pos, (uint16_t)d->raw_off, b + 6, (size_t)n)) {

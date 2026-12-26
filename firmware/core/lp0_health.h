@@ -61,3 +61,36 @@ typedef struct {
 void lp0_sleep_reset(lp0_sleep_t *s);
 /* 25 Hz, in g. worn_pulse = a clear pulse was read just now. True every 5 s, when angle and enmo are new. */
 bool lp0_sleep_push(lp0_sleep_t *s, const float g[3], bool worn_pulse);
+
+/* ---- blood oxygen, on request, 35 s ----
+ * An ESTIMATE, NOT CALIBRATED. The ratio of ratios is measured; turning it into per cent uses the textbook line 110 - 25 R,
+ * which was made for a clip on the finger. On a wrist, with our LEDs, it can be wrong by many per cent. Only a study against
+ * a reference oximeter can replace it. Never use it to decide about health.
+ * Red and infrared are both compared with the pulse in the green light, which is far stronger: noise in either then averages out. */
+#define LP0_SPO2_SETTLE (5 * LP0_PPG_HZ) /* the LED currents and the filters settle */
+#define LP0_SPO2_PART (5 * LP0_PPG_HZ)
+#define LP0_SPO2_PARTS 6
+#define LP0_SPO2_NEED 4            /* parts of the six that must be good */
+#define LP0_SPO2_SPREAD 0.16f      /* the good parts may differ by this much in R, 4 % of oxygen */
+#define LP0_SPO2_MATCH 0.80f       /* red and infrared must follow the green pulse at least this well (correlation) */
+/* Shaking that the motion sensor misses changes all colours alike and reads as 85 %. A beat that is not regular enough gives it
+ * away: on made-up signals this clarity (lp0_ppg conf, mean of each part) kept every such reading out. */
+#define LP0_SPO2_CLEAR 0.80f
+typedef struct {
+    float dc[3], lp1[3], lp2[3]; /* green, red, infrared */
+    float conf;
+    double gg, rr, ii, gr, gi, mean[3];
+    int n, part;
+    bool moved, primed, run;
+    uint32_t t0, sec;
+    int good, moves;
+    float r[LP0_SPO2_PARTS], pi[LP0_SPO2_PARTS];
+    /* result */
+    float ratio, perfusion, spo2; /* perfusion of the infrared, per cent; spo2 0 = no number */
+} lp0_spo2_t;
+void lp0_spo2_begin(lp0_spo2_t *s);
+/* One round of light at 25 Hz. still = the wrist did not move; conf = how clear the pulse is, from lp0_ppg.
+ * Returns 0 while it measures, then a LP0_SPO2_ state: DONE, MOVED or WEAK. */
+int lp0_spo2_push(lp0_spo2_t *s, float green, float red, float ir, bool still, float conf);
+/* Runs a reading the phone asked for. Call every tick; v = green, red, infrared, or NULL if none came. Sends an event each second and the result. */
+void lp0_spo2_tick(lp0_dev_t *d, lp0_spo2_t *s, const float v[3], bool still, float conf);

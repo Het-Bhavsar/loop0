@@ -1,0 +1,2 @@
+# Waits end as soon as what they wait for is there. The long limit is only for a computer that is busy with something else.
+timeout: 4m

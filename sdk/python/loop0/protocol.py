@@ -1,5 +1,5 @@
 """Generated from protocol/protocol.json. Do not edit."""
-VERSION=5
+VERSION=7
 MAX_PAYLOAD=236
 REPLY=128
 UUID_SERVICE="4c500001-6c6f-6f70-3063-6f6d6d6f6e31"
@@ -22,6 +22,8 @@ class Cmd:
     RAW_READ=13
     RAW_ERASE=14
     ALARM=15
+    SPO2_START=16
+    SPO2_STOP=17
 
 class Evt:
     VITALS=32
@@ -35,6 +37,7 @@ class Evt:
     RAW_END=40
     ALARM_STATE=41
     HRV=42
+    SPO2=43
 
 class Status:
     OK=0
@@ -53,10 +56,18 @@ class EcgState:
     NO_FINGER=4
     CHARGER=5
 
+class Spo2State:
+    MEASURING=1
+    DONE=2
+    MOVED=3
+    WEAK=4
+    CHARGER=5
+
 class RawKind:
     PPG=1
     ACC=2
     ECG=3
+    RED_IR=4
 
 class Stream:
     VITALS=1
@@ -72,4 +83,4 @@ class Flag:
     NOT_CHARGING=32
     ASLEEP=64
 
-STRUCTS={'INFO': ('<BBBBBII', ['protocol', 'fw_major', 'fw_minor', 'flags', 'battery_pct', 'uptime_s', 'log_count']), 'VITALS': ('<IHHhIBBB', ['time', 'hr_x10', 'rmssd_ms', 'temp_c100', 'steps', 'confidence', 'battery_pct', 'flags']), 'LOG_RECORD': ('<IIHHhHBB', ['index', 'time', 'hr_x10', 'rmssd_ms', 'temp_c100', 'steps', 'confidence', 'flags']), 'HRV_EVENT': ('<IHHHBBB', ['time', 'hr_x10', 'rmssd_x10', 'sdnn_x10', 'pnn50', 'beats', 'good_pct']), 'RAW_INFO': ('<IIIHB', ['first', 'next', 'lost', 'bad_blocks', 'state']), 'RAW_PAGE': ('<IIIIIHHHH', ['magic', 'seq', 'time', 'uptime_ms', 'crc32', 'used', 'flags', 'spare', 'crc16'])}
+STRUCTS={'INFO': ('<BBBBBIII', ['protocol', 'fw_major', 'fw_minor', 'flags', 'battery_pct', 'uptime_s', 'log_count', 'time']), 'VITALS': ('<IHHhIBBB', ['time', 'hr_x10', 'rmssd_ms', 'temp_c100', 'steps', 'confidence', 'battery_pct', 'flags']), 'LOG_RECORD': ('<IIHHhHBB', ['index', 'time', 'hr_x10', 'rmssd_ms', 'temp_c100', 'steps', 'confidence', 'flags']), 'MOTION_EVENT': ('<Ihhh', ['uptime_ms', 'x', 'y', 'z']), 'HRV_EVENT': ('<IHHHBBB', ['time', 'hr_x10', 'rmssd_x10', 'sdnn_x10', 'pnn50', 'beats', 'good_pct']), 'SPO2_EVENT': ('<IHHHBB', ['time', 'spo2_x10', 'ratio_x1000', 'perfusion_x1000', 'state', 'progress_pct']), 'RAW_INFO': ('<IIIHB', ['first', 'next', 'lost', 'bad_blocks', 'state']), 'RAW_PAGE': ('<IIIIIHHHH', ['magic', 'seq', 'time', 'uptime_ms', 'crc32', 'used', 'flags', 'spare', 'crc16'])}

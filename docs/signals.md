@@ -1,13 +1,13 @@
 # From light to pulse, variability and sleep
-**Everything here ran on a computer with made-up signals. It has not been built for the chip, and never tried on a wrist.**
+**Everything here ran on a computer with made-up signals. It builds for the chip, but never ran on one and was never tried on a wrist.**
 
 ## What Ambiq publishes
 | Package | What it is | Licence | Used here |
 |---|---|---|---|
 | [nsx-physiokit](https://github.com/AmbiqAI/nsx-physiokit) 0.1.0 | C code: beats in a light signal, intervals, variability, tilt | BSD-3 | **Yes, on the band**, unchanged, in `firmware/third_party` |
 | [sleepKIT](https://github.com/AmbiqAI/sleepkit), sleep or awake (SD-2-TCN-SM) | 39 KB trained model, motion only | Code BSD-3. The model's training data is [non-commercial](https://ambiqai.github.io/sleepkit/datasets/cmidss/), and Ambiq says old models need a [review of their rights](https://ambiqai.github.io/sleepkit/model-licensing-policy/) | **Optional, on a computer** (`sdk/python/loop0/ambiq_sleep.py`). The file is not shipped: download it from Ambiq |
-| sleepKIT, sleep stages | Models with 14 inputs, among them blood oxygen | same | **No.** We have no blood oxygen reading, and Ambiq's own page gives 75.5 % for four stages |
-| [heartKIT](https://github.com/AmbiqAI/heartkit) | Trained models for ECG: rhythm, beat types | BSD-3 code | **No, on purpose.** LOOPØ does not judge heart rhythm |
+| sleepKIT, sleep stages | Models with 14 inputs, among them blood oxygen | same | **No.** Our blood oxygen is a spot estimate without calibration, not a night of it, and Ambiq's own page gives 75.5 % for four stages. Ours: [sleep-and-rhythm.md](sleep-and-rhythm.md) |
+| [heartKIT](https://github.com/AmbiqAI/heartkit) | Trained models for ECG: rhythm, beat types | BSD-3 code | **No.** The app does not judge heart rhythm. The Python kit has a small tool of our own, for research only |
 
 Ambiq says itself that nsx-physiokit was only compiled, never run on a board, and is not declared for Zephyr ([its compatibility page](https://github.com/AmbiqAI/nsx-physiokit/blob/main/docs/compatibility.md)). Reading it, we found four faults and work around them: `firmware/third_party/nsx-physiokit/README.md`.
 
@@ -37,4 +37,4 @@ Ambiq says itself that nsx-physiokit was only compiled, never run on a board, an
 - **Lying still but awake counts as sleep.** So does any still arm with a pulse.
 - **Ambiq's sleep model** scored [92.2 %](https://ambiqai.github.io/sleepkit/detection-comparison/) when Ambiq checked the file again, not the [95.9 %](https://ambiqai.github.io/sleepkit/zoo/detect/) on its page, and it found 83 % of the sleep. On our made-up nights it said "awake" throughout.
 - **Battery.** 100 motion readings a second wake the chip 100 times a second instead of 25. Not measured.
-- **The build.** It needs Zephyr 4.5.1 with its CMSIS-DSP module and an Arm compiler. It has not been tried yet.
+- **A run on the chip.** The build works (Zephyr 4.5.1, SDK 1.0.1: 168 KB of flash, 136 KB of RAM), and the health tests pass on Arm's own library on a PC (`make dsp`, 148,535 checks). No board has run it.

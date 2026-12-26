@@ -3,6 +3,10 @@ __pycache__/
 *.pyc
 *.dSYM/
 firmware/tests/band_sim
+firmware/tests/test_app
+firmware/tests/test_bq21061
+firmware/tests/test_tap
+firmware/tests/test_tap_plain
 firmware/tests/test
 firmware/tests/test_adpd4100
 firmware/tests/test_adpd4100_e5
@@ -11,3 +15,10 @@ firmware/tests/test_health_dsp
 firmware/tests/test_nand
 firmware/charger/build/
 node_modules/
+
+.dart_tool/
+sdk/dart/pubspec.lock
+firmware/tests/test_ble
+firmware/tests/test_update
+*.pem
+firmware/tests/whole_band

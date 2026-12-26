@@ -31,7 +31,9 @@ typedef struct {
     uint32_t (*pulse)(void *ctx); /* one short high pulse on GPIO2; returns the time of its rising edge, us */
     void *ctx;
 } adpd4100_bus_t;
-typedef enum { ADPD4100_STOP, ADPD4100_PPG, ADPD4100_PPG_ECG } adpd4100_mode_t;
+/* PPG_SPO2: green, red and infrared one after the other, 25 times a second. E6 and later sensor boards only */
+typedef enum { ADPD4100_STOP, ADPD4100_PPG, ADPD4100_PPG_ECG, ADPD4100_PPG_SPO2 } adpd4100_mode_t;
+#define ADPD4100_SPO2_SETTLE 110 /* light samples in which the three currents are set. After that they stand still */
 typedef struct {
     adpd4100_bus_t bus;
     adpd4100_mode_t mode;
@@ -42,6 +44,10 @@ typedef struct {
     /* results */
     float ppg, ppg_peak; /* both light channels added; the larger one as a share of full scale */
     bool ppg_new;
+    uint8_t tone_led[2]; /* red, infrared: current codes */
+    float tone[2], tone_peak[2];
+    bool tone_new;
+    int settle;
     float ecg[128]; /* microvolts, slow drift removed */
     int ecg_n, ecg_skip, ecg_clip;
     bool ecg_high; /* electrodes sit more than about 30 mV apart: coarser setting in use */
@@ -55,6 +61,7 @@ int adpd4100_init(adpd4100_t *d);
 int adpd4100_run(adpd4100_t *d, adpd4100_mode_t m);
 int adpd4100_poll(adpd4100_t *d);                         /* 25 times a second */
 int adpd4100_ppg(adpd4100_t *d, float *light);            /* ADPD4100_OK = new sample, corrected for LED current */
+int adpd4100_red_ir(adpd4100_t *d, float v[2]);           /* red and infrared of the same round as the last green. ADPD4100_BUS = out of range */
 int adpd4100_ecg_uv(adpd4100_t *d, int16_t *uv, int max); /* returns count */
 int adpd4100_contact(adpd4100_t *d);                      /* 1 touched, 0 open, negative = cannot tell */
 int adpd4100_learn_open(adpd4100_t *d);                   /* call with nothing on the electrodes */
