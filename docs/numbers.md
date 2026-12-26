@@ -51,7 +51,7 @@ The 120 mAh cell: 12 days likely, 8 at worst, by calculation from the datasheets
 
 | Test | Checks |
 |---|---|
-| Core: pulse, ECG, touch, lights, alarm, protocol | 132,578 |
+| Core: pulse, ECG, touch, lights, alarm, protocol | 132,581 |
 | ADPD4100 driver against a model of the chip | 944,355 |
 | NAND driver and raw log, with 400 power cuts and 59 bad blocks | 381,220 |
 | Variability, motion filter, sleep, blood oxygen | 148,535 |

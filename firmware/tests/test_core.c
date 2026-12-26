@@ -408,7 +408,11 @@ int main(void) {
     u = 30;
     s.charging = true;
     CHECK(cmd(&d, LP0_CMD_ECG_START, &u, 1) == LP0_ST_REFUSED_CHARGING && !ecg_on, "ecg on charger");
+    s.fault = true;
+    CHECK(cmd(&d, LP0_CMD_ECG_START, &u, 1) == LP0_ST_REFUSED_CHARGING && !ecg_on, "ecg on charger after a sensor fault");
     s.charging = false;
+    CHECK(cmd(&d, LP0_CMD_ECG_START, &u, 1) == LP0_ST_NO_SENSOR && !ecg_on, "ecg after a sensor fault");
+    s.fault = false;
     CHECK(!cmd(&d, LP0_CMD_ECG_START, &u, 1) && ecg_on && s.ecg_on, "ecg start");
     CHECK(cmd(&d, LP0_CMD_ECG_START, &u, 1) == LP0_ST_BUSY, "second start");
     CHECK(!cmd(&d, LP0_CMD_ECG_STOP, 0, 0) && !ecg_on && !s.ecg_on && !s.ecg_phase, "ecg stop");
@@ -491,7 +495,9 @@ int main(void) {
         d.spo2 = ox_light;
         s.charging = true;
         CHECK(cmd(&d, LP0_CMD_SPO2_START, 0, 0) == LP0_ST_REFUSED_CHARGING && !ox_lit, "on the charger");
-        s.charging = false, s.ecg_phase = 1;
+        s.charging = false, s.fault = true;
+        CHECK(cmd(&d, LP0_CMD_SPO2_START, 0, 0) == LP0_ST_NO_SENSOR && !ox_lit, "after a sensor fault");
+        s.fault = false, s.ecg_phase = 1;
         CHECK(cmd(&d, LP0_CMD_SPO2_START, 0, 0) == LP0_ST_BUSY && !ox_lit, "during an ECG");
         s.ecg_phase = 0;
         CHECK(cmd(&d, LP0_CMD_SPO2_START, &five, 1) == LP0_ST_BAD_ARGUMENT, "takes no argument");

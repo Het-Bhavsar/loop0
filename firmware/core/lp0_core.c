@@ -449,7 +449,7 @@ void lp0_receive(lp0_dev_t *d, const uint8_t *f, size_t n) {
             break;
         }
         if (!lp0_safety_ecg_allowed(d->safety)) {
-            st = LP0_ST_REFUSED_CHARGING;
+            st = d->safety->charging ? LP0_ST_REFUSED_CHARGING : LP0_ST_NO_SENSOR; /* or the sensor failed */
             break;
         }
         if (d->safety->ecg_phase || d->spo2_on) {
@@ -484,7 +484,7 @@ void lp0_receive(lp0_dev_t *d, const uint8_t *f, size_t n) {
         break;
     case LP0_CMD_SPO2_START:
         NEED(0) if (!lp0_safety_ecg_allowed(d->safety)) { /* on the charger the GreenPAK has cut the light */
-            st = LP0_ST_REFUSED_CHARGING;
+            st = d->safety->charging ? LP0_ST_REFUSED_CHARGING : LP0_ST_NO_SENSOR; /* or the sensor failed */
             break;
         }
         if (d->safety->ecg_phase || d->spo2_on) {
