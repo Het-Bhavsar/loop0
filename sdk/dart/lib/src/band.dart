@@ -95,7 +95,10 @@ Uint8List _u32(List<int> values) {
 class AlarmList {
   AlarmList._(Uint8List b)
     : info = AlarmsInfo.unpack(b),
-      alarms = [for (var i = AlarmsInfo.size; i + AlarmEntry.size <= b.length; i += AlarmEntry.size) AlarmEntry.unpack(Uint8List.sublistView(b, i))];
+      alarms = [
+        for (var i = 0; i < AlarmsInfo.unpack(b).count; i++)
+          AlarmEntry.unpack(Uint8List.sublistView(b, AlarmsInfo.size + i * AlarmEntry.size)),
+      ];
   final AlarmsInfo info;
   final List<AlarmEntry> alarms;
 

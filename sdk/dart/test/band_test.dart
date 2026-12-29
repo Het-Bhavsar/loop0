@@ -226,6 +226,22 @@ void main() {
     expect(ecgRate(wave(62).sublist(0, 500)), isNull, reason: 'too short');
   });
 
+  test('alarm list trusts the firmware count, not leftover bytes', () async {
+    final t = _Silent(), b = Band(t);
+    await b.connect();
+    addTearDown(b.close);
+    final info = AlarmsInfo(next: 0, rings: 0, count: 2).pack();
+    final entries = [
+      const AlarmEntry(minute: 1, days: 1, effect: 1).pack(),
+      const AlarmEntry(minute: 2, days: 2, effect: 2).pack(),
+    ];
+    // a trailing, undeclared 4 bytes: a future protocol field, or an un-trimmed transport
+    final junk = Uint8List.fromList([9, 9, 9, 9]), replyFuture = b.alarms();
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    t.frame(Frame(Cmd.alarms | replyBit, 1, Uint8List.fromList([Status.ok, ...info, ...entries[0], ...entries[1], ...junk])).encode());
+    expect((await replyFuture).alarms.length, 2);
+  });
+
   test('a band that goes away or stays silent', () async {
     final t = _Silent(), b = Band(t, timeout: const Duration(milliseconds: 50));
     await b.connect();
