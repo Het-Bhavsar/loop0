@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../model/app_model.dart';
@@ -154,7 +156,7 @@ class _Bar extends StatelessWidget {
       children: [
         Text(s == null ? '\u2013' : '$s', textAlign: TextAlign.center, style: style, textScaler: TextScaler.noScaling),
         Container(
-          height: s == null ? 3 : s * 0.8,
+          height: s == null ? 3 : math.max(3, s * 0.8),
           decoration: BoxDecoration(color: last ? Tone.green : Tone.otherDays, borderRadius: BorderRadius.circular(s == null ? 1.5 : 4)),
         ),
         const SizedBox(height: 6),
