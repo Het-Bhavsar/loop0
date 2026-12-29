@@ -17,7 +17,7 @@ What is not protected yet:
   could read along. Pair where you are alone.
 - **Whoever holds the band can read it.** Four double taps on the charger make it forget its phone. The minutes and raw signals on it stay, and the next phone that pairs can
   read them. That is what lets you change your phone without losing nights, and it lets a thief in too. Delete the data on the band before you give it away.
-- **A stranger can keep trying.** One phone at a time can connect. The band ends a link that does not pair after 30 seconds, but somebody who connects again and again can get in
-  the way of your phone while they are near. They learn nothing but the battery level.
+- **A stranger can keep trying.** One phone at a time can connect. The band ends a link that does not pair after 30 seconds when it already knows a phone, or after 2 minutes
+  when it knows none, but somebody who connects again and again can get in the way of your phone while they are near. They learn nothing but the battery level.
 
 **Safety problems with the electrodes, the battery or the charger are not secret.** Open an issue for those.
