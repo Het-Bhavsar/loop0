@@ -15,6 +15,8 @@ class EffortScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final m = AppScope.of(context), d = m.today, z = d.zoneMinutes, most = math.max(1, z.reduce(math.max)), best = d.curve.highest;
+    assert(_names.length == Tone.zones.length, 'labels and zone colors must have the same length');
+    assert(z.length == _names.length, 'zoneMinutes must have one entry per intensity label');
     final end = d.minutes.isEmpty ? null : d.at(d.minutes.last.time);
     return Scaffold(
       body: PageBody(

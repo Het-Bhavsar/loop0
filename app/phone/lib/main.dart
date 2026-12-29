@@ -157,6 +157,7 @@ class _HomeState extends State<Home> {
         }),
       );
     }
+    assert(_Tabs._tabs.length == 4, 'the tab switch below and _Tabs._tabs must stay in lockstep');
     return Scaffold(
       body: Column(
         children: [

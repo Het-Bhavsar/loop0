@@ -171,6 +171,7 @@ class StagePainter extends CustomPainter {
 
   @override
   void paint(Canvas c, Size s) {
+    assert(rows.length == names.length, 'rows and names must stay in lockstep');
     const x0 = Gap.side + 52, h = 14.0, gap = 14.0;
     final end = s.width - Gap.side, step = (end - x0) / stage.length;
     for (final (r, k) in rows.indexed) {
