@@ -215,7 +215,9 @@ static void tx_step(struct tx *t, const struct ch_out *out, struct ch_in *in)
 		return;
 	}
 	if (out->rf != t->rf || out->drive != t->drive) {
-		ok = tx_write(R_REG, (uint8_t)(0x80 | LK_REG[out->drive] << 3)) && tx_write(R_OP, out->rf ? 0x88 : 0x80);
+		/* charger_sm.c keeps drive < LK_DRIVES; guard the table lookup here too, in case that ever stops holding */
+		const uint8_t d = out->drive < LK_DRIVES ? out->drive : LK_DRIVES - 1;
+		ok = tx_write(R_REG, (uint8_t)(0x80 | LK_REG[d] << 3)) && tx_write(R_OP, out->rf ? 0x88 : 0x80);
 		if (!ok) {
 			return; /* the next step writes it again */
 		}

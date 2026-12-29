@@ -18,6 +18,8 @@ static const struct device *const dev[PART_COUNT] = {DEVICE_DT_GET(DT_ALIAS(skin
 static const struct i2c_dt_spec at[2] = {I2C_DT_SPEC_GET(DT_ALIAS(haptic)), I2C_DT_SPEC_GET(DT_ALIAS(light))};
 /* DRV2605L: rated voltage, clamp, kind of motor, control 3. LP5562: four currents, clock, who drives each light */
 static const uint8_t reg[2][SET] = {{0x16, 0x17, 0x1A, 0x1D}, {0x05, 0x06, 0x07, 0x0F, 0x08, 0x70}}, regs[2] = {4, 6};
+/* at[]/reg[]/regs[] above are indexed by (part - PART_MOTOR): PART_LIGHTS must stay right after PART_MOTOR */
+BUILD_ASSERT(PART_LIGHTS - PART_MOTOR == 1, "at[]/reg[]/regs[] assume motor then lights, in that order");
 static uint8_t val[2][SET];
 static bool known[2]; /* val holds what the driver has set */
 /* If a part holds the wires down, every request takes the 500 ms of i2c_ambiq.c or more and fails. A few of them in one turn, and the pulse

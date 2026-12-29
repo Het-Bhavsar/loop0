@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include <string.h>
 #define ARG_UNUSED(x) (void)(x)
+#define BUILD_ASSERT(c, ...) _Static_assert(c, "" __VA_ARGS__)
 #define ARRAY_SIZE(a) (sizeof(a) / sizeof((a)[0]))
 #define MIN(a, b) ((a) < (b) ? (a) : (b))
 #define CLAMP(v, a, b) ((v) < (a) ? (a) : (v) > (b) ? (b) : (v))
