@@ -532,6 +532,9 @@ void main() {
     expect(ecgCsv(e).split('\n').length, 7502);
     final csv = minutesCsv([const LogRecord(index: 0, time: 1766000040, hrX10: 0, rmssdMs: 0, tempC100: 3312, steps: 3, confidence: 0, flags: 10)]);
     expect(csv.split('\n')[1], '2025-12-17T19:34:00Z,,,33.12,3,0,1,0,0,1');
+    // 0 is not known, not a skin at the freezing point
+    final cold = minutesCsv([const LogRecord(index: 0, time: 1766000040, hrX10: 620, rmssdMs: 40, tempC100: 0, steps: 3, confidence: 90, flags: 2)]);
+    expect(cold.split('\n')[1], '2025-12-17T19:34:00Z,62.0,40,,3,90,1,0,0,0');
   });
 
   test('the alarm goes to the next time it is due', () async {

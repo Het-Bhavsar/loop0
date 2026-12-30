@@ -53,8 +53,8 @@ String minutesCsv(List<LogRecord> r) {
   for (final m in r) {
     int f(int bit) => m.flags & bit != 0 ? 1 : 0;
     b.writeln(
-      '${_iso(m.time)},${m.hrX10 == 0 ? '' : m.hrX10 / 10},${m.rmssdMs == 0 ? '' : m.rmssdMs},${m.tempC100 / 100},${m.steps},${m.confidence},'
-      '${f(Flag.worn)},${f(Flag.moving)},${f(Flag.asleep)},${f(Flag.simulated)}',
+      '${_iso(m.time)},${m.hrX10 == 0 ? '' : m.hrX10 / 10},${m.rmssdMs == 0 ? '' : m.rmssdMs},${m.tempC100 == 0 ? '' : m.tempC100 / 100},${m.steps},'
+      '${m.confidence},${f(Flag.worn)},${f(Flag.moving)},${f(Flag.asleep)},${f(Flag.simulated)}',
     );
   }
   return b.toString();
